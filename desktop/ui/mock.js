@@ -8,7 +8,7 @@
   const conflict = { stream: 'w-189e1656179a6b48', name: 'New World (1)', remoteRevision: 'r2', this: { device: 'Linux PC', time: '2026-11-27T18:00:00Z', size: 60011520, build: '0.2.0.91' }, other: { device: "Worc's iPhone", time: '2026-11-27T18:04:11Z', size: 61833216, build: '0.2.0.95' } };
   const state = {
     platform: 'linux', source: 'remote', manifestError: null, hasKeys: true, download: null,
-    settings: { manifestUrl: 'https://raw.githubusercontent.com/Worrcc/crow-lc/main/apps.json', sync: { endpoint: 'https://example.r2.cloudflarestorage.com', region: 'auto', bucket: 'crow-saves', prefix: '', deviceName: 'Linux PC', deviceId: 'x', enabled: true, apps: {} } },
+    settings: { manifestUrl: 'https://raw.githubusercontent.com/Worrcc/crow-lc/main/apps.json', sync: { deviceName: 'Linux PC', deviceId: 'x', enabled: true, apps: {} } },
     apps: [
       { app: horizon, status: 'unavailable', installed: null, running: false, hasSaves: true, syncable: true, savePath: '/home/you/.local/share/horizon/saves', sync: { enabled: false, launch: '' }, badge: null },
       { app: test, status: 'installed', installed: { version: '1.0.1', build: 2 }, running: false, hasSaves: true, syncable: true, savePath: '/home/you/crow-test-saves', sync: { enabled: true, launch: '' }, badge: { state: 'synced', text: 'Synced 18:04' } },

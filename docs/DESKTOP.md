@@ -2,14 +2,14 @@
 
 Crow desktop is the desktop counterpart of the iOS Crow tab. It is a Steam-style launcher: it reads
 the same `apps.json`, installs and updates the desktop builds of those apps, starts them, and syncs
-their saves with the iPhone through the same S3 bucket ([SYNC.md](SYNC.md)).
+their saves with the iPhone over Wi-Fi through the PC ([SYNC.md](SYNC.md)).
 
 It is a [Tauri 2](https://tauri.app) app in [`desktop/`](../desktop):
 
 | part | what it is |
 |---|---|
-| `desktop/crates/crow-core` | Pure Rust library, no UI. Manifest model and loading, version check, installs, launch, and the whole sync engine (SigV4, S3, `zip-store-v1`, head.json, state machine). All tests live here. |
-| `desktop/src-tauri` | The Tauri app: commands that wrap crow-core, events for progress, the OS keyring. |
+| `desktop/crates/crow-core` | Pure Rust library, no UI. Manifest model and loading, version check, installs, launch, and the whole sync engine (`zip-store-v1`, head.json, state machine). All tests live here. |
+| `desktop/src-tauri` | The Tauri app: commands that wrap crow-core, events for progress. |
 | `desktop/ui` | Plain HTML, CSS and JavaScript with no build step. `mock.js` lets you open `ui/index.html` in a browser with sample data. |
 | `.github/workflows/desktop.yml` | Tests, builds unsigned bundles for the 3 systems, and publishes them to the rolling release `desktop-latest`. |
 
@@ -20,10 +20,9 @@ The builds are **unsigned**, so each system warns the first time.
 
 - **Linux (x86-64)**: `Crow-linux.AppImage`. Run `chmod +x Crow-linux.AppImage`, then
   `./Crow-linux.AppImage`. You can also install `Crow-linux.deb` with `sudo apt install ./Crow-linux.deb`
-  on Debian or Ubuntu. Sync keys are stored with the Secret Service, so a keyring such as GNOME
-  Keyring or KWallet must be running. Without one, "Save keys" reports an error.
+  on Debian or Ubuntu.
 - **Windows (x64)**: run `Crow-windows-setup.exe`. SmartScreen shows "Windows protected your PC".
-  Click **More info**, then **Run anyway**. Keys go to the Windows Credential Manager.
+  Click **More info**, then **Run anyway**.
 - **macOS (Apple Silicon only)**: open `Crow-macos.dmg` and drag Crow to Applications. Gatekeeper
   says the app "cannot be opened because the developer cannot be verified" or "is damaged". You
   have two ways past it:
@@ -48,8 +47,7 @@ Crow keeps its own data in `<data_dir>/crow/`, where `<data_dir>` is `~/.local/s
 
 Crow can sync the Horizon you already run outside Crow; no Crow download or reinstall is needed.
 
-1. Open **Settings → Save sync**. Enter the bucket, endpoint, region, prefix and device name
-   from [SYNC_SETUP.md](SYNC_SETUP.md), save, then enter and save the access key ID and secret.
+1. Follow [Wi-Fi setup](SYNC_SETUP.md).
 2. Click **Test connection** and wait for success.
 3. Open **Minecraft Horizon** in the Library (labelled **Installed outside Crow**). In **Sync**,
    check the resolved save folder and detected worlds. Crow automatically honours `$HORIZON_HOME`;
@@ -79,7 +77,7 @@ cannot signal when play finishes. The world lock still protects an open world.
 including worlds discovered later. Known streams then sync at startup, around Play and on Sync now
 while enabled. The desktop automatically honours `HORIZON_HOME`, stores folder overrides and an
 optional launch command per app, and records the local save root in state so a different root asks
-again. Changing bucket settings turns app toggles off. These are local safeguards; the bucket
+again. These are local safeguards; the store
 layout and shared wire formats are unchanged. Read-only discovery does not create lock files;
 actual sync acquires the exclusive OS lock as required by the spec.
 
@@ -96,8 +94,6 @@ actual sync acquires the exclusive OS lock as required by the spec.
 - **Downloads**: the active download with speed and time left, and recently completed installs.
 - **Settings**:
   - the app list URL and Reload
-  - sync settings: endpoint, region, bucket, prefix and device name
-  - the access key ID and secret, kept only in the OS keyring
   - **Test connection**
   - a switch and an optional save-folder override for each app with `saves`
   - **Sync now**
@@ -177,7 +173,7 @@ After a network or 5xx error it retries after 5 s, 15 s, 60 s, then every 5 min.
 Only data formats are shared, since the iOS client is Swift inside LiveContainer:
 
 - `apps.json`, and its `saves` key
-- the sync protocol: bucket layout, head.json, `zip-store-v1`, stream keys, state machine,
+- the sync protocol: store layout, head.json, `zip-store-v1`, stream keys, state machine,
   conflict policy and connection test
 - test vectors in
   [`desktop/crates/crow-core/tests/vectors/zip-store-v1/`](../desktop/crates/crow-core/tests/vectors/zip-store-v1):
@@ -186,24 +182,11 @@ Only data formats are shared, since the iOS client is Swift inside LiveContainer
   - the zip was checked with Python's `zipfile`, and the stream keys were computed separately
     in Python
   - the Swift writer should run the same test
-- SigV4: the unit tests in `src/sync/sigv4.rs` use AWS's published examples:
-  - S3 GET Object with Range
-  - PUT Object
-  - GET `?lifecycle`
-  - list `?max-keys=2&prefix=J`
-  - the `get-vanilla` suite case
-
-  Swift can use the same inputs.
-
 ## How the desktop reads SYNC.md where it leaves room
 
 These are choices made where the spec is silent. They are listed so the Swift client can match
 them, or the spec can be updated:
 
-1. **SigV4 is hand-rolled** (`sigv4.rs`, about 60 lines with HMAC-SHA256), not the `aws-sigv4`
-   crate that section 7 suggests. It signs exactly `host;x-amz-content-sha256;x-amz-date` plus
-   `if-match`/`if-none-match` with `UNSIGNED-PAYLOAD`, matching the Swift plan. It passes the AWS
-   vectors above.
 2. **ZIP64 details.** An entry gets a ZIP64 extra iff its size is >= `0xFFFFFFFF`; the central
    header also gets one iff its offset is >= `0xFFFFFFFF`. Version needed is 45 for that entry
    only. The ZIP64 end records are written iff there are >= 65,535 entries, or the directory size
@@ -231,7 +214,6 @@ them, or the spec can be updated:
 9. **Crash recovery** writes `.crow-sync/old-<rev>.world` with the folder name before the swap,
    so recovery knows where `old-<rev>` belongs. Recovery runs at the start of every sync of the app,
    including the one at startup, so only while sync is on for that app. An `old-*` folder with no marker is left alone.
-10. **HTTP 409** (S3 `ConditionalRequestConflict`) is treated like 412.
 11. **Stop syncing it** stores `"ignored": true` in the local state file. That file is local only.
 12. **`game` in head.json** holds only `build`, the installed desktop version. `dataVersion` and
     `mods` are not read on the desktop.

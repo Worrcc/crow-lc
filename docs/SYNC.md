@@ -1,8 +1,5 @@
 # Crow save sync (spec, v1)
 
-Status: design, not built. Goal: stop playing on one device, continue on another
-(iPhone, Linux, Windows, macOS). Backend: any S3-compatible bucket the owner creates
-(setup: [SYNC_SETUP.md](SYNC_SETUP.md)). The iOS client (Swift, in Crow) and the desktop client
 (Rust, Tauri core) must implement this file exactly, so that each can read the other's data.
 
 Words: **stream** = one thing synced as a unit (one Minecraft world, or the Test App's
@@ -95,7 +92,7 @@ marked **[code]** (read in the source), **[disk]** (seen on a real install) or *
 ## 1. Manifest: `saves` in `apps.json`
 
 This is an optional key on an app entry. Clients ignore apps without it. It holds no secrets
-and no bucket names.
+and no store names.
 
 ```json
 "saves": {
@@ -143,7 +140,7 @@ Test App:
 
 ---
 
-## 2. Bucket layout
+## 2. Store layout
 
 ```
 <prefix>crow/v1/<gameId>/<streamKey>/head.json
@@ -158,7 +155,7 @@ Test App:
   - for `split: folders`: `w-` + the first 16 hex characters of `sha256(UTF-8(NFC(folder name)))`.
     The real name is kept in head.json. Keys therefore stay `[a-z0-9.-/]` and need no
     escaping, and APFS normalization differences cannot fork a stream.
-- To find streams, run `ListObjectsV2` with `prefix=<prefix>crow/v1/<gameId>/` and
+- To find streams, run `the object listing` with `prefix=<prefix>crow/v1/<gameId>/` and
   `delimiter=/`. There is no index file.
 - `<revision>` is a random UUIDv4 in lowercase. Clocks are never used for ordering; timestamps
   are for display only.
@@ -191,7 +188,7 @@ Test App:
   (`level.dat` `DataVersion`, the enabled mods list).
 - Readers must **refuse** a head with `format > 1`, or with an `encryption` or
   `snapshot.format` they do not know, and show "Update Crow".
-- The S3 ETag of head.json is used only for conditional writes, never as a content hash.
+- The ETag of head.json is used only for conditional writes, never as a content hash.
 
 ---
 
@@ -271,10 +268,6 @@ error. Then `GET head.json`, keeping its ETag; a 404 means there is no remote.
 1. Hold the lock, compute the fingerprint, write the snapshot to Crow's cache folder, compute
    its sha256, then release the lock.
 2. `rev = uuid4()`. Upload `snapshots/<rev>.zip` with `If-None-Match: *`.
-   - At 64 MiB or less, use one `PutObject`.
-   - Above that, use multipart with **16 MiB parts**. R2 requires every part except the last
-     to have the same size and to be at least 5 MiB. Send `If-None-Match: *` on
-     `CompleteMultipartUpload`. On failure, call `AbortMultipartUpload`.
 3. `PUT head.json` with `If-Match: <etag seen>`, or `If-None-Match: *` if there was no head.
    Set `parent` = the previous revision, `history` = `[rev] + old history`, keep at most 5,
    and carry over `pinned`.
@@ -318,17 +311,14 @@ oldest.
 ### GC (only by a device whose head PUT just succeeded)
 - List `snapshots/` and delete every key that is not in `history[0..3] ∪ pinned`.
 - Skip objects younger than 1 hour, because another device may be in the middle of a push.
-- At most 3 revisions per stream plus pins: a 600 MB world costs about 1.8 GB in the bucket.
+- At most 3 revisions per stream plus pins: a 600 MB world costs about 1.8 GB in the store.
 
 ### Connection test (required before sync is enabled)
 1. `PUT .probe/<deviceId>` with `If-None-Match: *`. It must return 200.
 2. Repeat it. It must return **412**.
 3. `PUT` with `If-Match: "0000"`. It must return **412**.
-4. `GET`, `ListObjectsV2`, then `DELETE` the probe.
+4. `GET`, `the object listing`, then `DELETE` the probe.
 
-If any step fails, show "This storage does not support safe writes. Sync stays off." Cloudflare
-R2 and AWS S3 document both conditional headers. Backblaze B2 is **unverified**: one
-third-party client has reported that B2 rejects `If-None-Match`. The probe decides.
 
 ---
 
@@ -368,49 +358,12 @@ third-party client has reported that B2 rejects `If-None-Match`. The probe decid
 
 ## 7. Implementation notes (same behaviour on both clients)
 
-**HTTP**
-- Path-style URLs `https://<endpoint>/<bucket>/<key>`. R2 and B2 both accept them.
-- Operations: `GET`, `PUT`, `HEAD`, `DELETE`, `ListObjectsV2`, and multipart
-  (`CreateMultipartUpload`, `UploadPart`, `CompleteMultipartUpload`, `AbortMultipartUpload`).
-
-**SigV4**
-- Service `s3`; region from settings (R2: `auto`).
-- `x-amz-content-sha256: UNSIGNED-PAYLOAD`. The connection is HTTPS only, and integrity comes
-  from the sha256 in head.json.
-- Signed headers: `host;x-amz-content-sha256;x-amz-date`, plus `if-match`/`if-none-match` when
-  sent.
-- Keys contain only `[a-z0-9.-/]`. If the user prefix has other characters, URI-encode each
-  segment as RFC 3986 unreserved.
-
-**Libraries**
-- Swift: hand-roll SigV4 (about 120 lines) with CryptoKit `HMAC<SHA256>`/`SHA256` and
-  `URLSession`.
-- Rust: the `aws-sigv4` crate (official and sans-IO, signs an `http::Request`) with `reqwest`.
-  This avoids the full AWS SDK.
-- Both clients must pass the same test vectors: AWS's published SigV4 examples, plus one
-  recorded R2 request.
 
 **Locks**
 - Swift: `open` + `flock(fd, LOCK_EX|LOCK_NB)`.
 - Rust: `std::fs::File::try_lock`, the same call the game uses (`flock` on Unix, `LockFileEx`
   on Windows).
 - If the lock file is missing, create it, the way the game does.
-
-**Secrets and settings**
-- Secrets: the access key ID and secret go in the iOS Keychain (`kSecClassGenericPassword`,
-  service `crow.sync`, `kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly`) and in the OS
-  keyring on desktop (`keyring` crate). They never go in `apps.json`, logs or head.json.
-- Settings, stored locally and outside the keychain:
-  - endpoint, region, bucket and prefix
-  - device name (default: the device's name)
-  - device ID (a UUIDv4 made once)
-- Use a key scoped to one bucket with Object Read & Write only (see SYNC_SETUP.md).
-
-**Encryption**
-- v1 has none. The bucket is private and the key is scoped, but the provider can read worlds.
-- The `encryption` field is reserved for v2. A likely shape is
-  `{"alg":"xchacha20poly1305-stream","kdf":"argon2id",…}` with a passphrase per user.
-  Old clients refuse such heads, as section 2 says.
 
 ---
 
@@ -420,7 +373,7 @@ The Test App (`com.worrcc.crowtest`) writes `Documents/progress.json` on every l
 (`testapp/Sources/CrowTestApp.swift`), so every launch is a local change. The desktop side is a
 plain folder `~/crow-test-saves/` with a hand-edited `progress.json`.
 
-1. **Connection test** against R2 passes. Against a read-only key it fails with a clear
+1. **Connection test** against the paired PC passes. Against a read-only key it fails with a clear
    message.
 2. **First push** from the iPhone: head.json and one snapshot appear. Run `unzip -l`, and
    `sha256sum` must match head.json.
@@ -435,7 +388,7 @@ plain folder `~/crow-test-saves/` with a hand-edited `progress.json`.
    upload happens later.
 8. **Interrupted pull**: kill Crow during the download, and again during the swap. Local data
    stays intact, and recovery runs on the next start.
-9. **Corrupt snapshot**: overwrite a zip in the bucket. The pull refuses on the sha256
+9. **Corrupt snapshot**: overwrite a zip in the store. The pull refuses on the sha256
    mismatch.
 10. **Determinism**: the Swift and Rust writers zip the same folder to the same sha256.
 11. **Horizon**, only after steps 1 to 10 pass. Use a **copy** of a small world (about 10 MB):
@@ -465,7 +418,6 @@ plain folder `~/crow-test-saves/` with a hand-edited `progress.json`.
 - **Settings.** Should `options.txt` stay unsynced in v1? It is per device: touch vs. keyboard.
 - **Deletes.** v1 never deletes worlds remotely on its own. Do you want a "delete everywhere"
   action?
-- **B2.** Its conditional-write support is unverified. Use R2 unless the probe passes on B2.
 - **Encryption.** Is v1 without encryption acceptable for game saves?
 - **A world killed mid-save.** If iOS kills the game during an autosave, a damaged world can be
   pushed. History (3 revisions) and the local backups make it recoverable, not prevented.

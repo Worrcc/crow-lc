@@ -70,7 +70,7 @@ async function requestSync(id, stream = null, play = false) {
     for (const x of targets) {
       const result = await call('app_worlds', { id: x.app.id });
       worlds[x.app.id] = result;
-      if (!result.checked) throw new Error(result.error || result.remoteError || 'Could not check the bucket. Try again before first sync.');
+      if (!result.checked) throw new Error(result.error || result.remoteError || 'Could not check the store. Try again before first sync.');
       for (const w of result.worlds.filter((w) => !stream || w.stream.key === stream)) {
         plans.push({ ...w, appId: x.app.id, appName: x.app.name });
       }
@@ -213,7 +213,7 @@ function savesCard(x) {
         <button class="btn plain" data-act="restore" data-id="${id}" data-stream='${esc(JSON.stringify(s.stream))}' data-rev="${esc(p.revision)}">Restore</button>
         <button class="btn plain" data-act="unpin" data-id="${id}" data-stream='${esc(JSON.stringify(s.stream))}' data-rev="${esc(p.revision)}">Delete</button></div>`).join('')).join('');
   return `<div class="card pad mt"><h3>Sync <small>${badgePill(x)}</small></h3>
-    ${!S.settings.sync.enabled ? '<p class="muted">Enter bucket details and Test connection in <a href="#" data-go="settings">Settings</a>.</p>' : ''}
+    ${!S.settings.sync.enabled ? '<p class="muted">Test the PC connection in <a href="#" data-go="settings">Settings</a>.</p>' : ''}
     <div class="rowline"><div class="grow">Enable sync<div class="muted small">Off by default. New worlds require confirmation before their first sync.</div></div>
       <label class="switch"><input type="checkbox" data-act="appsync" data-id="${id}" ${x.sync.enabled ? 'checked' : ''} ${S.settings.sync.enabled ? '' : 'disabled'} aria-label="Enable save sync"><span></span></label></div>
     <div class="field"><label for="save-path">Resolved save folder</label><div class="save-path">${esc(x.savePath)}</div></div>
@@ -272,17 +272,11 @@ function settings() {
 
     <div class="section"><h2>Save sync</h2><span class="count">${y.enabled ? '<span class="pill green">On</span>' : '<span class="pill dim">Off</span>'}</span></div>
     <div class="card pad">
-      <div class="muted small" style="margin-bottom:8px">An S3-compatible bucket (Cloudflare R2 recommended). Setup guide: docs/SYNC_SETUP.md in the Crow repository.</div>
-      ${f('endpoint', 'Endpoint', y.endpoint, 'url', 'https://<account>.r2.cloudflarestorage.com')}
-      ${f('region', 'Region', y.region, 'text', 'auto')}
-      ${f('bucket', 'Bucket', y.bucket, 'text', 'crow-saves')}
-      ${f('prefix', 'Prefix (optional)', y.prefix)}
+      <p>Pair your iPhone using the code from the PC setup tool.</p>
       ${f('deviceName', 'Device name', y.deviceName)}
       <div class="choices mt"><button class="btn install" data-act="save">Save</button></div>
       <div class="rowline mt"></div>
-      ${f('accessKeyId', 'Access key ID', '', 'password', S.hasKeys ? 'Saved in the OS keyring' : '')}
-      ${f('secret', 'Secret access key', '', 'password', S.hasKeys ? 'Saved in the OS keyring' : '')}
-      <div class="choices mt"><button class="btn plain" data-act="keys">Save keys</button><button class="btn tinted" data-act="test">Test connection</button></div>
+      <div class="choices mt"><button class="btn tinted" data-act="test">Test connection</button></div>
       <div id="testResult" class="muted small mt"></div>
     </div>
     ${y.enabled && apps.length ? `<div class="section"><h2>Synced apps</h2><span class="count">${apps.length}</span></div><div class="card pad">
@@ -376,14 +370,9 @@ document.addEventListener('click', async (ev) => {
   else if (act === 'cancel') await call('cancel_download');
   else if (act === 'reload') { await call('reload'); toast('App list reloaded'); }
   else if (act === 'save') {
-    await call('save_settings', { s: { manifestUrl: val('manifestUrl') || S.settings.manifestUrl, endpoint: val('endpoint'), region: val('region'), bucket: val('bucket'), prefix: val('prefix'), deviceName: val('deviceName') } });
+    await call('save_settings', { s: { manifestUrl: val('manifestUrl') || S.settings.manifestUrl, deviceName: val('deviceName') } });
     document.activeElement.blur();
     toast('Saved');
-  } else if (act === 'keys') {
-    if (!val('accessKeyId') || !val('secret')) return toast('Enter both the access key ID and the secret', true);
-    await call('set_keys', { accessKeyId: val('accessKeyId'), secret: val('secret') });
-    document.activeElement.blur();
-    toast('Keys saved in the OS keyring. Run Test connection next.');
   } else if (act === 'test') {
     const r = $('#testResult');
     r.textContent = 'Testing…';
@@ -417,7 +406,7 @@ document.addEventListener('click', async (ev) => {
     await call('resolve', { appId: b.dataset.app, stream: JSON.parse(b.dataset.stream), choice: b.dataset.choice, remoteRevision: b.dataset.rev || null });
   } else if (act === 'older') { older[id] = await call('older_versions', { appId: id }); render(); }
   else if (act === 'restore' || act === 'unpin') {
-    if (act === 'unpin' && !confirm('Delete this older version from the bucket? This cannot be undone.')) return;
+    if (act === 'unpin' && !confirm('Delete this older version from the store? This cannot be undone.')) return;
     await call(act, { appId: id, stream: JSON.parse(b.dataset.stream), revision: b.dataset.rev });
     older[id] = await call('older_versions', { appId: id });
     render();

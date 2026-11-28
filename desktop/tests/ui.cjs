@@ -92,7 +92,7 @@ test('Play waits for first-sync approval and passes it to the process launcher',
   assert.deepEqual(Array.from(u.calls[1].args.approve), ['w-a', 'w-r', 'w-s']);
 });
 
-test('an unchecked or offline bucket cannot bypass the first-sync preview', async () => {
+test('an unchecked or offline store cannot bypass the first-sync preview', async () => {
   const u = ui({ checked: false });
   await u.api.requestSync('horizon');
   assert.equal(u.calls.length, 1);

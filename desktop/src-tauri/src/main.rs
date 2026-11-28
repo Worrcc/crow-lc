@@ -6,7 +6,7 @@ use crow_core::install::{self, InstallDb, Phase};
 use crow_core::manifest::{self, App, Manifest, Source};
 use crow_core::sync::engine::{self, ConflictInfo, Engine, ErrorKind, Game, Outcome, Resolution, StreamRef};
 use crow_core::sync::head::Device;
-use crow_core::sync::s3::{HttpStore, S3Config};
+use crow_core::sync::store::{HttpStore, Store};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::collections::{BTreeMap, HashMap, HashSet};
@@ -16,7 +16,6 @@ use std::sync::{Arc, Mutex};
 use tauri::{AppHandle, Emitter, Manager, State};
 
 const BUNDLED: &str = include_str!("../../../apps.json");
-const KEYRING_SERVICE: &str = "crow.sync";
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
@@ -31,10 +30,6 @@ struct AppSync {
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 struct SyncSettings {
-    endpoint: String,
-    region: String,
-    bucket: String,
-    prefix: String,
     device_name: String,
     device_id: String,
     /// Set only after a passing connection test.
@@ -46,6 +41,7 @@ struct SyncSettings {
 #[serde(rename_all = "camelCase", default)]
 struct Settings {
     manifest_url: String,
+    #[serde(rename = "wifiSync")]
     sync: SyncSettings,
 }
 
@@ -63,9 +59,6 @@ impl Settings {
         }
         if s.sync.device_name.is_empty() {
             s.sync.device_name = hostname();
-        }
-        if s.sync.region.is_empty() {
-            s.sync.region = "auto".into();
         }
         s
     }
@@ -116,8 +109,6 @@ struct Inner {
     running: HashSet<String>,
     badges: HashMap<String, Badge>,
     pending: Vec<Pending>,
-    /// Cached so `state()` never waits on the OS keyring.
-    has_keys: bool,
     /// (app id, stream key) whose first sync the user confirmed in this session.
     // shortcut: kept in memory only, so a first sync that did not finish asks again after a restart
     approved: HashSet<(String, String)>,
@@ -133,26 +124,8 @@ struct Shared {
 
 type S<'a> = State<'a, Arc<Shared>>;
 
-fn keyring(user: &str) -> Result<keyring::Entry, String> {
-    keyring::Entry::new(KEYRING_SERVICE, user).map_err(|e| format!("OS keyring: {e}"))
-}
-
-fn secrets() -> Option<(String, String)> {
-    Some((keyring("access-key-id").ok()?.get_password().ok()?, keyring("secret-access-key").ok()?.get_password().ok()?))
-}
-
-fn store_from(s: &SyncSettings) -> Result<HttpStore, String> {
-    let (access_key, secret) = secrets().ok_or("Enter the access key ID and secret first")?;
-    HttpStore::new(S3Config { endpoint: s.endpoint.clone(), region: s.region.clone(), bucket: s.bucket.clone(), access_key, secret })
-}
-
-fn prefix_of(s: &SyncSettings) -> String {
-    let p = s.prefix.trim().trim_matches('/');
-    if p.is_empty() {
-        String::new()
-    } else {
-        format!("{p}/")
-    }
+fn store_from(_: &SyncSettings) -> Result<HttpStore, String> {
+    HttpStore::new(&crow_core::crow_dir().join("wifi"))
 }
 
 /// The app's save folder on this device: per-app override, else the manifest path ($HORIZON_HOME honoured).
@@ -202,8 +175,7 @@ fn state(st: S) -> Value {
         "apps": apps,
         "source": g.source,
         "manifestError": g.manifest_error,
-        "settings": g.settings,
-        "hasKeys": g.has_keys,
+        "settings": {"manifestUrl":g.settings.manifest_url,"sync":g.settings.sync},
         "download": g.download.as_ref().map(|d| d.0.clone()),
         "history": db.history,
         "pending": g.pending,
@@ -324,10 +296,6 @@ fn play(app: AppHandle, st: S, id: String, approve: Option<Vec<String>>) -> Resu
 #[serde(rename_all = "camelCase")]
 struct SettingsIn {
     manifest_url: String,
-    endpoint: String,
-    region: String,
-    bucket: String,
-    prefix: String,
     device_name: String,
 }
 
@@ -339,17 +307,7 @@ async fn save_settings(app: AppHandle, s: SettingsIn) -> Result<(), String> {
         let old = g.settings.clone();
         let mut n = old.clone();
         n.manifest_url = if s.manifest_url.trim().is_empty() { manifest::DEFAULT_MANIFEST_URL.into() } else { s.manifest_url.trim().into() };
-        n.sync.endpoint = s.endpoint.trim().into();
-        n.sync.region = if s.region.trim().is_empty() { "auto".into() } else { s.region.trim().into() };
-        n.sync.bucket = s.bucket.trim().into();
-        n.sync.prefix = s.prefix.trim().into();
         n.sync.device_name = if s.device_name.trim().is_empty() { hostname() } else { s.device_name.trim().into() };
-        let key = |x: &Settings| (x.sync.endpoint.clone(), x.sync.bucket.clone(), x.sync.prefix.clone(), x.sync.region.clone());
-        if key(&n) != key(&old) {
-            n.sync.enabled = false; // another bucket needs a new connection test
-            n.sync.apps.values_mut().for_each(|a| a.enabled = false);
-            g.approved.clear();
-        }
         n.save()?;
         let r = n.manifest_url != old.manifest_url;
         g.settings = n;
@@ -364,27 +322,11 @@ async fn save_settings(app: AppHandle, s: SettingsIn) -> Result<(), String> {
 }
 
 #[tauri::command]
-fn set_keys(app: AppHandle, st: S, access_key_id: String, secret: String) -> Result<(), String> {
-    keyring("access-key-id")?.set_password(access_key_id.trim()).map_err(|e| format!("OS keyring: {e}"))?;
-    keyring("secret-access-key")?.set_password(secret.trim()).map_err(|e| format!("OS keyring: {e}"))?;
-    if secrets().is_none() {
-        return Err("The OS keyring did not keep the key. Is a keyring service running?".into());
-    }
-    let mut g = st.inner.lock().unwrap();
-    g.has_keys = true;
-    g.settings.sync.enabled = false;
-    g.settings.save()?;
-    drop(g);
-    changed(&app);
-    Ok(())
-}
-
-#[tauri::command]
 async fn test_connection(app: AppHandle) -> Result<String, String> {
     tauri::async_runtime::spawn_blocking(move || {
         let st = app.state::<Arc<Shared>>();
         let s = st.inner.lock().unwrap().settings.sync.clone();
-        let r = store_from(&s).and_then(|store| engine::test_connection(&store, &prefix_of(&s), &s.device_id));
+        let r = store_from(&s).and_then(|store| engine::test_connection(&store, "", &s.device_id));
         let mut g = st.inner.lock().unwrap();
         g.settings.sync.enabled = r.is_ok();
         g.settings.save()?;
@@ -486,7 +428,7 @@ fn open_save_folder(st: S, id: String) -> Result<(), String> {
     Ok(())
 }
 
-/// The app's saves with size, last change and sync status. Asks the bucket only when sync is on
+/// The app's saves with size, last change and sync status. Asks the store only when sync is on
 /// for the app; otherwise (or offline) lists the local saves alone. Changes nothing.
 #[tauri::command]
 async fn app_worlds(app: AppHandle, id: String) -> Result<Value, String> {
@@ -537,14 +479,14 @@ fn sync_now(app: AppHandle, st: S, id: Option<String>, stream: Option<String>, a
     std::thread::spawn(move || run_sync(&app, id.map(|i| vec![i]), stream));
 }
 
-fn engine_for<'a>(app: &AppHandle, s: &SyncSettings, store: &'a HttpStore, a: &App) -> Engine<'a> {
+fn engine_for<'a>(app: &AppHandle, s: &SyncSettings, store: &'a dyn Store, a: &App) -> Engine<'a> {
     let h = app.clone();
     let id = a.id.clone();
     Engine {
         store,
-        prefix: prefix_of(s),
+        prefix: String::new(),
         device: Device { id: s.device_id.clone(), name: s.device_name.clone(), platform: manifest::platform().into() },
-        data_dir: crow_core::crow_dir(),
+        data_dir: crow_core::crow_dir().join("wifi-state"),
         game_build: InstallDb::load(&crow_core::crow_dir()).apps.get(&a.id).map(|r| r.version.clone()),
         now: Box::new(chrono::Utc::now),
         progress: Box::new(move |phase, done, total| {
@@ -739,7 +681,6 @@ fn main() {
         .setup(|app| {
             let h = app.handle().clone();
             std::thread::spawn(move || {
-                h.state::<Arc<Shared>>().inner.lock().unwrap().has_keys = secrets().is_some();
                 load_manifest(&h);
                 run_sync(&h, None, None); // sync_game_gated also runs crash recovery of interrupted pulls
             });
@@ -752,7 +693,6 @@ fn main() {
             cancel_download,
             play,
             save_settings,
-            set_keys,
             test_connection,
             set_app_sync,
             set_app_launch,

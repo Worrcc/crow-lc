@@ -98,7 +98,7 @@ public func sanitizeFolderName(_ s: String) -> String {
 
 /// The sync algorithm of docs/SYNC.md section 5, one stream at a time.
 public final class SyncEngine {
-    public let s3: S3Client
+    public let store: any SyncStore
     public let prefix: String
     public let device: DeviceInfo
     let dataDir: URL
@@ -112,11 +112,11 @@ public final class SyncEngine {
     private let fm = FileManager.default
 
     /// `dataDir` is Crow's own data (state in `sync/`, backups in `sync-backups/`), `cacheDir` holds snapshot temp files.
-    public init(s3: S3Client, prefix: String, device: DeviceInfo, dataDir: URL, cacheDir: URL) throws {
+    public init(store: any SyncStore, prefix: String, device: DeviceInfo, dataDir: URL, cacheDir: URL) throws {
         let p = prefix.trimmingCharacters(in: .whitespaces)
         self.prefix = p.isEmpty || p.hasSuffix("/") ? p : p + "/"
         guard !self.prefix.hasPrefix("/") else { throw SyncError.badConfig("Prefix must not start with /") }
-        self.s3 = s3
+        self.store = store
         self.device = device
         self.dataDir = dataDir
         self.cacheDir = cacheDir
@@ -184,7 +184,7 @@ public final class SyncEngine {
             if let s = state(g, key) { add(key, s.folder) }
         }
         let base = gameBase(g)
-        for p in try await s3.list(prefix: base, delimiter: "/").commonPrefixes where p.hasPrefix(base) && p.hasSuffix("/") {
+        for p in try await store.list(prefix: base, delimiter: "/").commonPrefixes where p.hasPrefix(base) && p.hasSuffix("/") {
             let key = String(p.dropFirst(base.count).dropLast())
             if Self.isStreamKey(key) { add(key, "") }
         }
@@ -226,7 +226,7 @@ public final class SyncEngine {
     }
 
     func getHead(_ g: GameConfig, _ key: String) async throws -> (head: Head, etag: String)? {
-        guard let got = try await s3.get(streamBase(g, key) + "head.json") else { return nil }
+        guard let got = try await store.get(streamBase(g, key) + "head.json") else { return nil }
         return (try Head.decode(got.data), got.etag)
     }
 
@@ -329,7 +329,7 @@ public final class SyncEngine {
         let base = streamBase(g, s.key)
         let snapKey = base + "snapshots/\(rev).zip"
         progress?(.uploading, 0, sum.size)
-        try await s3.putFile(snapKey, file: zip, condition: .ifNoneMatchAny) { progress?(.uploading, $0, sum.size) }
+        try await store.putFile(snapKey, file: zip, condition: .ifNoneMatchAny) { progress?(.uploading, $0, sum.size) }
 
         var pinned = head?.pinned ?? []
         if let pin, !pinned.contains(where: { $0.revision == pin.revision }) {
@@ -343,10 +343,10 @@ public final class SyncEngine {
                            history: Array(([rev] + (head?.history ?? [])).prefix(5)), pinned: pinned)
         try await hook?("beforeHeadPut")
         do {
-            try await s3.put(base + "head.json", data: try newHead.encoded(), condition: head == nil ? .ifNoneMatchAny : .ifMatch(etag ?? ""))
+            try await store.put(base + "head.json", data: try newHead.encoded(), condition: head == nil ? .ifNoneMatchAny : .ifMatch(etag ?? ""))
         } catch SyncError.preconditionFailed {
             // someone pushed first: drop the orphan and decide again (ADOPT or CONFLICT)
-            try? await s3.delete(snapKey)
+            try? await store.delete(snapKey)
             return try await run(g, s, progress, depth: depth + 1)
         }
         try saveState(g, s.key, StreamState(lastSyncedRevision: rev, lastSyncedSha256: sum.sha256, fingerprint: fp, folder: s.folder))
@@ -386,7 +386,7 @@ public final class SyncEngine {
         let zip = cacheDir.appendingPathComponent("pull-\(UUID().uuidString.lowercased()).zip")
         do {
             progress?(.downloading, 0, size)
-            try await s3.download(streamBase(g, key) + snapshotKey, to: zip) { progress?(.downloading, $0, size) }
+            try await store.download(streamBase(g, key) + snapshotKey, to: zip) { progress?(.downloading, $0, size) }
             try await hook?("afterDownload")
             let got = try fileSHA256(zip)
             guard got.size == size else { throw SyncError.corruptSnapshot("size \(got.size), expected \(size)") }
@@ -507,11 +507,11 @@ public final class SyncEngine {
     func gc(_ g: GameConfig, _ key: String, _ head: Head) async {
         let keep = Set(head.history.prefix(3)).union(head.pinned.map(\.revision))
         let base = streamBase(g, key) + "snapshots/"
-        guard let list = try? await s3.list(prefix: base) else { return }
+        guard let list = try? await store.list(prefix: base, delimiter: nil) else { return }
         for o in list.objects where o.key.hasPrefix(base) && o.key.hasSuffix(".zip") {
             let rev = String(o.key.dropFirst(base.count).dropLast(4))
             guard !keep.contains(rev), let modified = o.lastModified, now().timeIntervalSince(modified) >= 3600 else { continue }
-            try? await s3.delete(o.key)
+            try? await store.delete(o.key)
         }
     }
 
@@ -606,7 +606,7 @@ public final class SyncEngine {
             guard h.pinned.contains(where: { $0.revision == revision }) else { return }
             h.pinned.removeAll { $0.revision == revision }
             do {
-                try await s3.put(streamBase(g, s.key) + "head.json", data: try h.encoded(), condition: .ifMatch(remote.etag))
+                try await store.put(streamBase(g, s.key) + "head.json", data: try h.encoded(), condition: .ifMatch(remote.etag))
                 await gc(g, s.key, h)
                 return
             } catch SyncError.preconditionFailed {
@@ -624,7 +624,7 @@ public enum ProbeResult: Equatable {
     case failed(SyncError)
 }
 
-extension S3Client {
+extension SyncStore {
     /// Connection test (section 5): sync may be enabled only after `.ok`.
     public func connectionTest(prefix: String, deviceId: String) async -> ProbeResult {
         var p = prefix.trimmingCharacters(in: .whitespaces)
@@ -646,7 +646,7 @@ extension S3Client {
             if let r = try await expect412(.ifNoneMatchAny, "A second create-only write") { try? await delete(key); return r }
             if let r = try await expect412(.ifMatch("\"0000\""), "A write with a wrong If-Match") { try? await delete(key); return r }
             guard try await get(key)?.data == body else { try? await delete(key); return .unsupported("Reading the probe back failed") }
-            guard try await list(prefix: key).objects.contains(where: { $0.key == key }) else {
+            guard try await list(prefix: key, delimiter: nil).objects.contains(where: { $0.key == key }) else {
                 try? await delete(key)
                 return .unsupported("Listing did not show the probe")
             }

@@ -1,10 +1,10 @@
-//! End-to-end sync scenarios of SYNC.md section 8 against the in-memory bucket.
+//! End-to-end sync scenarios of SYNC.md section 8 against the in-memory store.
 
 use chrono::{DateTime, Duration, TimeZone, Utc};
 use crow_core::manifest::Saves;
 use crow_core::sync::engine::{test_connection, Engine, ErrorKind, Game, Outcome, Resolution, StreamRef};
 use crow_core::sync::head::{Device, Head};
-use crow_core::sync::s3::{FakeStore, Store};
+use crow_core::sync::store::{FakeStore, Store};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
@@ -75,7 +75,7 @@ fn push_pull_up_to_date_and_back() {
     assert_eq!(head.history.len(), 1);
     assert_eq!(head.snapshot.files, 1);
     let zip = store.raw(&format!("p/crow/v1/app.progress/main/{}", head.snapshot.key)).unwrap();
-    assert_eq!(crow_core::sync::sigv4::sha256_hex(&zip), head.snapshot.sha256);
+    assert_eq!(hex::encode(<sha2::Sha256 as sha2::Digest>::digest(&zip)), head.snapshot.sha256);
     assert_eq!(sync1(&a, &store, &s), Outcome::UpToDate);
 
     // pull to the other device
@@ -345,7 +345,7 @@ fn gc_keeps_three_plus_pins_and_young_objects() {
 }
 
 #[test]
-fn multipart_upload_above_64_mib() {
+fn large_upload_above_64_mib() {
     let store = FakeStore::default();
     let s = saves_none();
     let (a, b) = (Dev::new("A"), Dev::new("B"));
@@ -433,7 +433,7 @@ fn external_install_discovery_gate_and_round_trip() {
     assert_eq!(big.size, all - lock_and_temp);
     assert!(big.modified.is_some() && big.stream.folder.as_deref() == Some("Big World"));
 
-    // the bucket side, before any approval: never synced, push planned, nothing uploaded
+    // the store side, before any approval: never synced, push planned, nothing uploaded
     let ea = a.engine(&store);
     let ws = ea.worlds(&a.game(&s)).unwrap();
     assert!(ws.iter().all(|w| w.status == "neverSynced" && w.first.as_deref() == Some("push")), "{ws:?}");
@@ -498,7 +498,7 @@ fn external_install_discovery_gate_and_round_trip() {
     let backups = fs::read_dir(a.dir.path().join(format!("crow/sync-backups/app.worlds/{key}"))).unwrap().count();
     assert_eq!(backups, 1);
     assert_eq!(st(&ea.worlds(&a.game(&s)).unwrap(), "Big World"), "inSync");
-    // Alpha was never confirmed and is still not in the bucket
+    // Alpha was never confirmed and is still not in the store
     assert_eq!(store.list("p/crow/v1/app.worlds/", Some("/")).unwrap().1.len(), 1);
 }
 

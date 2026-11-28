@@ -2,7 +2,7 @@
 //! recovery and the connection test.
 
 use super::head::{Device, Head, Pin, Snapshot, State, SNAPSHOT_FORMAT};
-use super::s3::{put_file, Cond, Store, StoreError};
+use super::store::{ Cond, Store, StoreError};
 use super::zipstore::{self, FileEntry};
 use crate::manifest::Saves;
 use chrono::{DateTime, Utc};
@@ -499,7 +499,7 @@ impl Engine<'_> {
         let info = info?;
         let base = self.base(g, key);
         let snap_key = format!("{base}snapshots/{rev}.zip");
-        let up = put_file(self.store, &snap_key, &cache, &Cond::IfNoneMatch, &mut |d| (self.progress)("Uploading", d, info.size));
+        let up = self.store.put_file( &snap_key, &cache, &Cond::IfNoneMatch, &mut |d| (self.progress)("Uploading", d, info.size));
         let _ = fs::remove_file(&cache);
         up?;
         let now = rfc3339((self.now)());
@@ -795,7 +795,7 @@ pub struct World {
     pub files: usize,
     /// Newest synced file, RFC 3339.
     pub modified: Option<String>,
-    /// `local` (no bucket asked), `inSync`, `localChanges`, `remoteChanges`, `conflict`,
+    /// `local` (no store asked), `inSync`, `localChanges`, `remoteChanges`, `conflict`,
     /// `neverSynced`, `inUse`, `deletedHere` or `ignored`.
     pub status: String,
     /// For `neverSynced`: `push`, `pull` or `adopt` (if identical, else the conflict dialog).
