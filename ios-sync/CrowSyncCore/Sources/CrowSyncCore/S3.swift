@@ -110,8 +110,17 @@ public struct ListResult: Equatable {
     public var commonPrefixes: [String] = []
 }
 
+public protocol SyncStore: AnyObject {
+    func get(_ key: String) async throws -> (data: Data, etag: String)?
+    func download(_ key: String, to file: URL, progress: ((Int64) -> Void)?) async throws
+    @discardableResult func put(_ key: String, data: Data, condition: WriteCondition) async throws -> String
+    func putFile(_ key: String, file: URL, condition: WriteCondition, progress: ((Int64) -> Void)?) async throws
+    func delete(_ key: String) async throws
+    func list(prefix: String, delimiter: String?) async throws -> ListResult
+}
+
 /// Path-style S3 client (section 7): `https://<endpoint>/<bucket>/<key>`, SigV4 with UNSIGNED-PAYLOAD.
-public final class S3Client {
+public final class S3Client: SyncStore {
     public let endpoint: URL
     public let bucket: String
     let signer: SigV4
