@@ -4,13 +4,14 @@ import XCTest
 /// One simulated device: its own game root, Crow data and cache, sharing a FakeBucket with others.
 struct Device {
     let engine: SyncEngine
+    let s3: S3Client
     let game: GameConfig
     let root: URL
 
     init(_ bucket: FakeBucket, _ name: String, folders: Bool) throws {
         let base = tempDir(name)
         root = base.appendingPathComponent(folders ? "home/Documents/saves" : "home/Documents")
-        let s3 = try S3Client(endpoint: URL(string: "https://fake.example")!, bucket: "bucket",
+        s3 = try S3Client(endpoint: URL(string: "https://fake.example")!, bucket: "bucket",
                               signer: SigV4(accessKeyId: "AKID", secretKey: "secret", region: "auto"), transport: bucket)
         engine = try SyncEngine(s3: s3, prefix: "worc", device: DeviceInfo(id: UUID().uuidString.lowercased(), name: name),
                                 dataDir: base.appendingPathComponent("crow-data"), cacheDir: base.appendingPathComponent("crow-cache"))
@@ -341,8 +342,8 @@ final class EngineTests: XCTestCase {
         let bucket = FakeBucket()
         let a = try Device(bucket, "A", folders: false)
         let b = try Device(bucket, "B", folders: false)
-        a.engine.s3.multipartThreshold = 100
-        a.engine.s3.partSize = 64
+        a.s3.multipartThreshold = 100
+        a.s3.partSize = 64
         let big = String(repeating: "0123456789", count: 30)
         writeFile(a.root, "progress.json", big)
         try await assertKind(await a.sync(), "pushed")
@@ -356,12 +357,12 @@ final class EngineTests: XCTestCase {
     func testMultipartCompleteHonoursCondition() async throws {
         let bucket = FakeBucket()
         let a = try Device(bucket, "A", folders: false)
-        a.engine.s3.multipartThreshold = 10
-        a.engine.s3.partSize = 8
+        a.s3.multipartThreshold = 10
+        a.s3.partSize = 8
         let file = tempDir().appendingPathComponent("f")
         try Data(repeating: 1, count: 30).write(to: file)
-        try await a.engine.s3.putFile("k", file: file, condition: .ifNoneMatchAny)
-        do { try await a.engine.s3.putFile("k", file: file, condition: .ifNoneMatchAny); XCTFail() } catch SyncError.preconditionFailed(412) {}
+        try await a.s3.putFile("k", file: file, condition: .ifNoneMatchAny)
+        do { try await a.s3.putFile("k", file: file, condition: .ifNoneMatchAny); XCTFail() } catch SyncError.preconditionFailed(412) {}
         XCTAssertTrue(bucket.uploads.isEmpty) // aborted
     }
 
@@ -410,7 +411,8 @@ final class ProbeTests: XCTestCase {
     func testProbePassesAndCleansUp() async throws {
         let bucket = FakeBucket()
         bucket.objects["p/crow/v1/.probe/dev1"] = .init(data: Data("stale".utf8), etag: "\"old\"", modified: Date())
-        let r = try await client(bucket).connectionTest(prefix: "p", deviceId: "dev1")
+        let store: any SyncStore = try client(bucket)
+        let r = await store.connectionTest(prefix: "p", deviceId: "dev1")
         XCTAssertEqual(r, .ok)
         XCTAssertTrue(bucket.objects.isEmpty)
         XCTAssertTrue(bucket.log.contains("PUT p/crow/v1/.probe/dev1"))

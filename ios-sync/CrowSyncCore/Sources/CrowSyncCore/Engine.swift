@@ -98,7 +98,7 @@ public func sanitizeFolderName(_ s: String) -> String {
 
 /// The sync algorithm of docs/SYNC.md section 5, one stream at a time.
 public final class SyncEngine {
-    public let s3: S3Client
+    public let s3: any SyncStore
     public let prefix: String
     public let device: DeviceInfo
     let dataDir: URL
@@ -112,7 +112,7 @@ public final class SyncEngine {
     private let fm = FileManager.default
 
     /// `dataDir` is Crow's own data (state in `sync/`, backups in `sync-backups/`), `cacheDir` holds snapshot temp files.
-    public init(s3: S3Client, prefix: String, device: DeviceInfo, dataDir: URL, cacheDir: URL) throws {
+    public init(s3: any SyncStore, prefix: String, device: DeviceInfo, dataDir: URL, cacheDir: URL) throws {
         let p = prefix.trimmingCharacters(in: .whitespaces)
         self.prefix = p.isEmpty || p.hasSuffix("/") ? p : p + "/"
         guard !self.prefix.hasPrefix("/") else { throw SyncError.badConfig("Prefix must not start with /") }
@@ -507,7 +507,7 @@ public final class SyncEngine {
     func gc(_ g: GameConfig, _ key: String, _ head: Head) async {
         let keep = Set(head.history.prefix(3)).union(head.pinned.map(\.revision))
         let base = streamBase(g, key) + "snapshots/"
-        guard let list = try? await s3.list(prefix: base) else { return }
+        guard let list = try? await s3.list(prefix: base, delimiter: nil) else { return }
         for o in list.objects where o.key.hasPrefix(base) && o.key.hasSuffix(".zip") {
             let rev = String(o.key.dropFirst(base.count).dropLast(4))
             guard !keep.contains(rev), let modified = o.lastModified, now().timeIntervalSince(modified) >= 3600 else { continue }
@@ -624,7 +624,7 @@ public enum ProbeResult: Equatable {
     case failed(SyncError)
 }
 
-extension S3Client {
+extension SyncStore {
     /// Connection test (section 5): sync may be enabled only after `.ok`.
     public func connectionTest(prefix: String, deviceId: String) async -> ProbeResult {
         var p = prefix.trimmingCharacters(in: .whitespaces)
@@ -646,7 +646,7 @@ extension S3Client {
             if let r = try await expect412(.ifNoneMatchAny, "A second create-only write") { try? await delete(key); return r }
             if let r = try await expect412(.ifMatch("\"0000\""), "A write with a wrong If-Match") { try? await delete(key); return r }
             guard try await get(key)?.data == body else { try? await delete(key); return .unsupported("Reading the probe back failed") }
-            guard try await list(prefix: key).objects.contains(where: { $0.key == key }) else {
+            guard try await list(prefix: key, delimiter: nil).objects.contains(where: { $0.key == key }) else {
                 try? await delete(key)
                 return .unsupported("Listing did not show the probe")
             }

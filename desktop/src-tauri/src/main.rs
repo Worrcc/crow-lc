@@ -6,7 +6,7 @@ use crow_core::install::{self, InstallDb, Phase};
 use crow_core::manifest::{self, App, Manifest, Source};
 use crow_core::sync::engine::{self, ConflictInfo, Engine, ErrorKind, Game, Outcome, Resolution, StreamRef};
 use crow_core::sync::head::Device;
-use crow_core::sync::s3::{HttpStore, S3Config};
+use crow_core::sync::s3::{HttpStore, S3Config, Store};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::collections::{BTreeMap, HashMap, HashSet};
@@ -537,7 +537,7 @@ fn sync_now(app: AppHandle, st: S, id: Option<String>, stream: Option<String>, a
     std::thread::spawn(move || run_sync(&app, id.map(|i| vec![i]), stream));
 }
 
-fn engine_for<'a>(app: &AppHandle, s: &SyncSettings, store: &'a HttpStore, a: &App) -> Engine<'a> {
+fn engine_for<'a>(app: &AppHandle, s: &SyncSettings, store: &'a dyn Store, a: &App) -> Engine<'a> {
     let h = app.clone();
     let id = a.id.clone();
     Engine {
