@@ -91,10 +91,10 @@ final class EngineTests: XCTestCase {
     func testFirstPushPullEditAndUpToDate() async throws {
         let pc = FakePC()
         let phone = try Device(pc, "iPhone", folders: false)
-        let pc = try Device(pc, "Linux PC", folders: false)
+        let desktop = try Device(pc, "Linux PC", folders: false)
         writeFile(phone.root, "progress.json", "{\"taps\":1}")
         writeFile(phone.root, "other.txt", "not synced")
-        try await assertKind(await pc.sync(), "nothing")
+        try await assertKind(await desktop.sync(), "nothing")
         try await assertKind(await phone.sync(), "pushed")
 
         let h1 = try head(pc)
@@ -109,13 +109,13 @@ final class EngineTests: XCTestCase {
         XCTAssertEqual(h1.revision, h1.revision.lowercased())
         try await assertKind(await phone.sync(), "upToDate")
 
-        try await assertKind(await pc.sync(), "pulled")
-        XCTAssertEqual(readFile(pc.root, "progress.json"), "{\"taps\":1}")
-        XCTAssertNil(readFile(pc.root, "other.txt"))
-        try await assertKind(await pc.sync(), "upToDate")
+        try await assertKind(await desktop.sync(), "pulled")
+        XCTAssertEqual(readFile(desktop.root, "progress.json"), "{\"taps\":1}")
+        XCTAssertNil(readFile(desktop.root, "other.txt"))
+        try await assertKind(await desktop.sync(), "upToDate")
 
-        writeFile(pc.root, "progress.json", "{\"taps\":22}")
-        try await assertKind(await pc.sync(), "pushed")
+        writeFile(desktop.root, "progress.json", "{\"taps\":22}")
+        try await assertKind(await desktop.sync(), "pushed")
         let h2 = try head(pc)
         XCTAssertEqual(h2.parent, h1.revision)
         XCTAssertEqual(h2.history, [h2.revision, h1.revision])
