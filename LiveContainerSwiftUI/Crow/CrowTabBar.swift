@@ -42,7 +42,7 @@ struct CrowTabBar: View {
                             )
                             .contentShape(Rectangle())
                         }
-                        .buttonStyle(.plain)
+                        .crowPress()
                         .accessibilityLabel(tab.1)
                         .accessibilityAddTraits(selected ? .isSelected : [])
                     }

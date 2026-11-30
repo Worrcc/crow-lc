@@ -146,7 +146,7 @@ struct CrowSyncStatusCard: View {
                 .frame(minHeight: 44)
                 .contentShape(Rectangle())
             }
-            .buttonStyle(.plain)
+            .crowPress()
             if let footer { CrowHairline().padding(.horizontal, 16); footer }
         }
         .crowCard(padding: 0)

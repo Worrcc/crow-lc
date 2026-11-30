@@ -140,7 +140,7 @@ struct CrowProfilesCard: View {
                 .background(Capsule().fill(on ? Color.crowTeal.opacity(0.18) : Color.crowSurface2))
                 .overlay(Capsule().strokeBorder(on ? Color.crowTeal.opacity(0.55) : Color.crowLine, lineWidth: 1))
         }
-        .buttonStyle(.plain)
+        .crowPress()
         .accessibilityLabel("Profile \(profile.name)")
         .accessibilityAddTraits(on ? .isSelected : [])
         .contextMenu {

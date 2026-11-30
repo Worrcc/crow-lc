@@ -176,7 +176,25 @@ struct CrowButton: ButtonStyle {
             }
         }
         .foregroundColor(s.text)
-        .opacity(configuration.isPressed ? 0.75 : (isEnabled ? 1 : 0.45))
+        .overlay(shape.fill(Color.black.opacity(configuration.isPressed ? 0.08 : 0)).allowsHitTesting(false))
+        .opacity(isEnabled ? 1 : 0.45)
+        .animation(.easeOut(duration: 0.12), value: configuration.isPressed)
+    }
+}
+
+/// Press feedback for buttons that use the plain style (tabs, icon buttons, navigation rows).
+struct CrowPlainPress: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .brightness(configuration.isPressed ? -0.08 : 0)
+            .animation(.easeOut(duration: 0.12), value: configuration.isPressed)
+    }
+}
+
+extension View {
+    /// Applies Crow's subtle darken-on-press feedback while keeping the plain button look.
+    func crowPress() -> some View {
+        buttonStyle(CrowPlainPress())
     }
 }
 

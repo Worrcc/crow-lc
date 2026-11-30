@@ -31,14 +31,27 @@ struct CrowAppEntry: Codable, Identifiable, Hashable {
 
 enum CrowAppStatus { case notInstalled, installed, update }
 
-/// A finished Crow install, shown under Downloads > Recently completed.
+enum CrowDownloadStatus: String, Codable {
+    case completed, failed, canceled
+}
+
+/// An install attempt shown under Downloads. Old records (without a status) are completed installs.
 struct CrowDownloadRecord: Codable, Identifiable {
     let name: String
     let version: String
     let size: Int64?
     let icon: URL?
     let date: Date
-    var id: Date { date }
+    /// Present on records made by Crow; older records are matched by name for compatibility.
+    let appID: String?
+    let status: CrowDownloadStatus?
+    let error: String?
+    /// Manifest snapshot, so a failed install can be retried even if the manifest URL changes.
+    let app: CrowAppEntry?
+
+    var state: CrowDownloadStatus { status ?? .completed }
+    var id: String { "\(date.timeIntervalSince1970)-\(name)-\(appID ?? "")" }
+    var canRetry: Bool { app != nil }
 }
 
 func crowBytes(_ bytes: Int64) -> String {
@@ -239,27 +252,36 @@ final class CrowStore: ObservableObject {
         do {
             try await downloader.download(url: app.ipa, to: file)
         } catch {
-            if !downloader.cancelled {
-                message = "Download of \(app.name) failed: \(error.localizedDescription)"
+            let why = "Download of \(app.name) failed: \(error.localizedDescription)"
+            if downloader.cancelled {
+                record(app, status: .canceled)
+            } else {
+                message = why
+                record(app, status: .failed, error: why)
             }
             try? fm.removeItem(at: file)
             active = nil
             return
         }
         if downloader.cancelled {
+            record(app, status: .canceled)
             try? fm.removeItem(at: file)
             active = nil
             return
         }
         guard fm.fileExists(atPath: file.path) else {
-            message = "Download of \(app.name) failed: no file was saved."
+            let why = "Download of \(app.name) failed: no file was saved."
+            record(app, status: .failed, error: why)
+            message = why
             active = nil
             return
         }
         if model.ipaInstallRunning {
+            let why = "LiveContainer is already installing an app. Try again when it has finished."
+            record(app, status: .failed, error: why)
             try? fm.removeItem(at: file)
             active = nil
-            message = "LiveContainer is already installing an app. Try again when it has finished."
+            message = why
             return
         }
 
@@ -288,14 +310,19 @@ final class CrowStore: ObservableObject {
                 // LC appends the app asynchronously; if it never matches the manifest's bundle id, don't hang
                 try? await Task.sleep(nanoseconds: 5_000_000_000)
                 if pending?.start == start {
+                    let why = "\(app.name) was installed, but its bundle id is not \(app.bundleID) as the manifest says."
                     finishFailed(start)
-                    message = "\(app.name) was installed, but its bundle id is not \(app.bundleID) as the manifest says."
+                    record(app, status: .failed, error: why)
+                    message = why
                 }
             case .cancelled:
                 finishFailed(start)
+                record(app, status: .canceled)
             }
         } catch {
-            message = "LiveContainer could not install \(app.name): \(error.localizedDescription)"
+            let why = "LiveContainer could not install \(app.name): \(error.localizedDescription)"
+            record(app, status: .failed, error: why)
+            message = why
             finishFailed(start)
         }
     }
@@ -313,6 +340,41 @@ final class CrowStore: ObservableObject {
     func cancelDownload() {
         guard !installing else { return }
         downloader.cancel()
+    }
+
+    /// Keeps failed and canceled attempts in Downloads so they can be retried or dismissed.
+    private func record(_ app: CrowAppEntry, status: CrowDownloadStatus, error: String? = nil) {
+        let entry = CrowDownloadRecord(name: app.name, version: app.version, size: app.size,
+                                       icon: app.icon, date: Date(), appID: app.id,
+                                       status: status, error: error, app: app)
+        history.insert(entry, at: 0)
+        history = Array(history.prefix(20))
+        persistHistory()
+    }
+
+    private func persistHistory() {
+        if let data = try? JSONEncoder().encode(history) {
+            UserDefaults.standard.set(data, forKey: CrowDefaults.historyKey)
+        }
+    }
+
+    /// Retry from Downloads, using the manifest entry or the snapshot saved with the failed attempt.
+    func retry(_ record: CrowDownloadRecord, lcDownloader: DownloadHelper) {
+        guard active == nil, !downloader.isDownloading, !lcDownloader.isDownloading else {
+            message = "Another app is already downloading or installing. Try again when it has finished."
+            return
+        }
+        let appID = record.appID ?? record.app?.id
+        guard let app = appID.flatMap({ id in apps.first(where: { $0.id == id }) }) ?? record.app else {
+            message = "\(record.name) is no longer in the manifest. Refresh the Library and try again."
+            return
+        }
+        Task { await install(app, lcDownloader: lcDownloader) }
+    }
+
+    func dismiss(_ record: CrowDownloadRecord) {
+        history.removeAll { $0.id == record.id }
+        persistHistory()
     }
 
     var fraction: Double {
@@ -396,11 +458,13 @@ final class CrowStore: ObservableObject {
         }
         guard landed else { return }
         recorded[p.app.bundleID] = p.app.build
-        history.insert(CrowDownloadRecord(name: p.app.name, version: p.app.version, size: p.app.size, icon: p.app.icon, date: Date()), at: 0)
-        history = Array(history.prefix(10))
-        if let data = try? JSONEncoder().encode(history) {
-            UserDefaults.standard.set(data, forKey: CrowDefaults.historyKey)
-        }
+        // A success supersedes earlier attempts for this app.
+        history.removeAll { $0.appID == p.app.id && $0.state != .completed }
+        history.insert(CrowDownloadRecord(name: p.app.name, version: p.app.version, size: p.app.size,
+                                          icon: p.app.icon, date: Date(), appID: p.app.id,
+                                          status: .completed, error: nil, app: p.app), at: 0)
+        history = Array(history.prefix(20))
+        persistHistory()
         if active?.id == p.app.id {
             active = nil
             installing = false

@@ -107,7 +107,7 @@ struct CrowRadialMenu: View {
                         // fixed width so the circle (not the label) sits on the arc point: frame centre is 49pt right of it
                         .frame(width: 154, alignment: .leading)
                     }
-                    .buttonStyle(.plain)
+                    .crowPress()
                     .accessibilityLabel(a.label)
                     .scaleEffect(shown ? 1 : 0.3)
                     .opacity(shown ? 1 : 0)
