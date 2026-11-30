@@ -24,6 +24,15 @@ private func installedVersion(_ lc: LCAppModel?) -> String? {
     return version?.isEmpty == false ? version : nil
 }
 
+/// Compact "About 2 minutes remaining" used by the download bar and Downloads screen.
+private func crowRemainingTime(_ seconds: TimeInterval) -> String {
+    let formatter = DateComponentsFormatter()
+    formatter.unitsStyle = .full
+    formatter.maximumUnitCount = 1
+    formatter.allowedUnits = seconds < 60 ? [.second] : [.hour, .minute]
+    return "About \(formatter.string(from: max(1, seconds)) ?? "") remaining"
+}
+
 extension View {
     /// Flat crowSurface2 card with a hairline edge: sync card, link rows.
     func crowSurfaceCard(padding: CGFloat = 0) -> some View {
@@ -1372,8 +1381,17 @@ struct CrowDownloadBar: View {
                             }
                             Spacer(minLength: 4)
                             if !store.installing {
-                                Text("\(Int(store.fraction * 100))%")
-                                    .font(.crowMono(15, weight: .medium, relativeTo: .subheadline)).foregroundColor(.crowTealText)
+                                VStack(alignment: .trailing, spacing: 1) {
+                                    Text("\(Int(store.fraction * 100))%")
+                                        .font(.crowMono(15, weight: .medium, relativeTo: .subheadline))
+                                        .foregroundColor(.crowTealText)
+                                    if let eta = store.eta {
+                                        Text(crowRemainingTime(eta))
+                                            .font(.crowBody(11, relativeTo: .caption2))
+                                            .foregroundColor(.crowDim)
+                                            .lineLimit(1)
+                                    }
+                                }
                             }
                         }
                         .contentShape(Rectangle())
@@ -1422,14 +1440,6 @@ struct CrowDownloadBar: View {
 struct CrowDownloadsView: View {
     @ObservedObject var store: CrowStore
     @EnvironmentObject private var downloadHelper: DownloadHelper
-
-    private func remaining(_ seconds: TimeInterval) -> String {
-        let f = DateComponentsFormatter()
-        f.unitsStyle = .full
-        f.maximumUnitCount = 1
-        f.allowedUnits = seconds < 60 ? [.second] : [.hour, .minute]
-        return "About \(f.string(from: max(1, seconds)) ?? "") remaining"
-    }
 
     private var attempts: [CrowDownloadRecord] { store.history.filter { $0.state != .completed } }
     private var completed: [CrowDownloadRecord] { store.history.filter { $0.state == .completed } }
@@ -1586,7 +1596,7 @@ struct CrowDownloadsView: View {
                         Text(store.total > 0 ? "\(crowBytes(store.received)) / \(crowBytes(store.total))" : crowBytes(store.received))
                             .font(.crowMono(13, weight: .medium, relativeTo: .footnote)).foregroundColor(.crowText)
                         if let eta = store.eta {
-                            Text(remaining(eta)).font(.crowBody(13, relativeTo: .footnote)).foregroundColor(.crowDim)
+                            Text(crowRemainingTime(eta)).font(.crowBody(13, relativeTo: .footnote)).foregroundColor(.crowDim)
                         }
                     }
                 }
