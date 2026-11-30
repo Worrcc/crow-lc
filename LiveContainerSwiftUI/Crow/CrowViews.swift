@@ -281,7 +281,9 @@ struct CrowLibraryView: View {
     @ViewBuilder
     private var gamesSection: some View {
         if !roms.isEmpty {
-            CrowSectionHeader(title: "Games").crowRow(top: 12, bottom: 12)
+            if sorted(items.filter(isInstalled)).allSatisfy({ favorites.contains($0.id) }) {
+                CrowSectionHeader(title: "Installed").crowRow(top: 12, bottom: 12)
+            }
             ForEach(roms) { game in
                 Button { playingROM = game } label: {
                     HStack(spacing: 12) {
