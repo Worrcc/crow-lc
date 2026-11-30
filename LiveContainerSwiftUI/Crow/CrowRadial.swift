@@ -51,15 +51,15 @@ struct CrowRadialMenu: View {
     let dismiss: () -> Void
     @State private var shown = false
 
-    private let radius: CGFloat = 84
-    private let step = 38.0 // degrees between actions
+    private let radius: CGFloat = 120
+    private let step = 34.0 // degrees between actions
     private let iconSize: CGFloat = 58
 
     var body: some View {
         GeometryReader { geo in
             // the row's icon centre; y clamped so the whole fan stays on screen
             let origin = CGPoint(x: anchor.minX + 45,
-                                 y: min(max(anchor.midY, 150), geo.size.height - 230))
+                                 y: min(max(anchor.midY, 190), geo.size.height - 250))
             let hole = CGRect(x: origin.x - iconSize / 2, y: origin.y - iconSize / 2, width: iconSize, height: iconSize)
             let n = Double(actions.count)
             ZStack {
@@ -68,7 +68,7 @@ struct CrowRadialMenu: View {
                     p.addRect(CGRect(origin: .zero, size: geo.size).insetBy(dx: -50, dy: -200))
                     p.addRoundedRect(in: hole, cornerSize: CGSize(width: 13, height: 13))
                 }
-                .fill(Color.black.opacity(0.6), style: FillStyle(eoFill: true))
+                .fill(Color.black.opacity(0.75), style: FillStyle(eoFill: true))
                 .contentShape(Rectangle())
                 .onTapGesture { dismiss() }
 
@@ -80,23 +80,26 @@ struct CrowRadialMenu: View {
                         dismiss()
                         a.run()
                     } label: {
-                        VStack(spacing: 4) {
+                        HStack(spacing: 8) {
                             Image(systemName: a.symbol)
-                                .font(.system(size: 20, weight: .medium))
+                                .font(.system(size: 22, weight: .medium))
                                 .foregroundColor(a.tint)
-                                .frame(width: 46, height: 46)
+                                .frame(width: 56, height: 56)
                                 .background(Circle().fill(Color.crowCard))
                                 .overlay(Circle().strokeBorder(Color.white.opacity(0.12), lineWidth: 1))
                             Text(a.label)
-                                .font(.crowBody(11, weight: .semibold, relativeTo: .caption))
+                                .font(.crowBody(13, weight: .semibold, relativeTo: .caption))
                                 .foregroundColor(.crowTextPrimary)
+                                .fixedSize()
                         }
+                        // fixed width so the circle (not the label) sits on the arc point: frame centre is 49pt right of it
+                        .frame(width: 154, alignment: .leading)
                     }
                     .buttonStyle(.plain)
                     .accessibilityLabel(a.label)
                     .scaleEffect(shown ? 1 : 0.3)
                     .opacity(shown ? 1 : 0)
-                    .position(shown ? end : origin)
+                    .position(shown ? CGPoint(x: end.x + 49, y: end.y) : CGPoint(x: origin.x + 49, y: origin.y))
                     .animation(.spring(response: 0.32, dampingFraction: 0.72).delay(Double(i) * 0.025), value: shown)
                 }
             }

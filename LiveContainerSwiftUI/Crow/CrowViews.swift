@@ -355,15 +355,15 @@ struct CrowLibraryView: View {
         let fav = favorites.contains(item.id)
         var list = [
             CrowRadialAction(symbol: "play.fill", label: "Open", tint: .crowTeal) { open(item) },
-            CrowRadialAction(symbol: fav ? "star.slash" : "star", label: fav ? "Unfavorite" : "Favorite", tint: .crowWarning) { toggleFavorite(item.id) },
+            CrowRadialAction(symbol: fav ? "star.slash" : "star", label: fav ? "Unfavorite" : "Favorite", tint: .crowTeal) { toggleFavorite(item.id) },
         ]
         if let folder = lc(item)?.uiSelectedContainer?.folderName,
            let url = URL(string: "shareddocuments://\(LCPath.dataPath.path)/\(folder)") {
-            list.append(CrowRadialAction(symbol: "folder", label: "Container", tint: .crowTextPrimary) { UIApplication.shared.open(url) })
+            list.append(CrowRadialAction(symbol: "folder", label: "Container", tint: .crowTeal) { UIApplication.shared.open(url) })
         }
-        list.append(CrowRadialAction(symbol: "square.and.arrow.up", label: "Share", tint: .crowTextPrimary) { shareItem = item })
+        list.append(CrowRadialAction(symbol: "square.and.arrow.up", label: "Share", tint: .crowTeal) { shareItem = item })
         if let lc = lc(item), !lc.uiIsShared {
-            list.append(CrowRadialAction(symbol: "trash", label: "Uninstall", tint: .crowWarning) { Task { await uninstall(lc, id: item.id) } })
+            list.append(CrowRadialAction(symbol: "trash", label: "Uninstall", tint: Color(uiColor: UIColor(crowHex: 0xFF5C5C))) { Task { await uninstall(lc, id: item.id) } })
         }
         return list
     }
