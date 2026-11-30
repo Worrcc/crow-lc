@@ -3,7 +3,7 @@ import json, os, sys, datetime
 ver, ipa = sys.argv[1:3]
 repo = os.environ["GITHUB_REPOSITORY"]
 raw = f"https://raw.githubusercontent.com/{repo}/main"
-icon = f"{raw}/assets/crow-icon.png"
+icon = f"{raw}/assets/crow-icon.png?v={ver}"
 json.dump({
     "name": "Crow", "identifier": "com.worrcc.crow.source",
     "subtitle": "Steam-style launcher built on LiveContainer",
