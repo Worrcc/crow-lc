@@ -12,15 +12,19 @@ public final class DownloadHelper : ObservableObject {
     @Published var downloadedSize : Int64 = 0
     @Published var totalSize : Int64 = 0
     @Published var isDownloading = false
+    @Published var isPaused = false
     @Published var cancelled = false
     private var downloadTask: URLSessionDownloadTask?
     private var continuation: UnsafeContinuation<(), Never>?
+    private var activeDownloadID: UUID?
     
     func download(url: URL, to: URL) async throws {
         var ansError: Error? = nil
+        let downloadID = UUID()
 
         await MainActor.run {
             cancelled = false
+            isPaused = false
             
             downloadProgress = 0.0
             downloadedSize = 0
@@ -31,18 +35,22 @@ public final class DownloadHelper : ObservableObject {
         
         await withUnsafeContinuation { c in
             continuation = c
+            activeDownloadID = downloadID
             
             let bgConfig = URLSessionConfiguration.background(withIdentifier: "com.livecontainer.download.\(UUID().uuidString)")
             let session = URLSession(configuration: bgConfig, delegate: DownloadDelegate(progressCallback: { progress, downloaded, total in
                 Task{ await MainActor.run {
+                    guard self.activeDownloadID == downloadID else { return }
                     self.downloadProgress = progress
                     self.downloadedSize = downloaded
                     self.totalSize = total
                 }}
             }, completeCallback: {tempFileURL, error in
-                Task{ await MainActor.run {
-                    self.isDownloading = false
-                }}
+                // A cancelled older task may finish after another download has started.
+                guard self.activeDownloadID == downloadID else {
+                    if let tempFileURL { try? FileManager.default.removeItem(at: tempFileURL) }
+                    return
+                }
                 if let error {
                     print(error)
                     ansError = error
@@ -51,14 +59,22 @@ public final class DownloadHelper : ObservableObject {
                     do {
                         let fm = FileManager.default
                         print(to)
-                        try fm.moveItem(at: tempFileURL, to: to)
+                        if self.cancelled {
+                            try? fm.removeItem(at: tempFileURL)
+                        } else {
+                            try fm.moveItem(at: tempFileURL, to: to)
+                        }
                     } catch {
                         ansError = error
                     }
                 }
-                if self.continuation != nil {
-                    c.resume()
-                }
+                self.isDownloading = false
+                self.isPaused = false
+                self.downloadTask = nil
+                self.activeDownloadID = nil
+                let continuation = self.continuation
+                self.continuation = nil
+                continuation?.resume()
 
             }), delegateQueue: .main)
 
@@ -69,15 +85,30 @@ public final class DownloadHelper : ObservableObject {
             throw ansError
         }
     }
+
+    func pause() {
+        guard isDownloading, !isPaused else { return }
+        downloadTask?.suspend()
+        isPaused = true
+    }
+
+    func resume() {
+        guard isPaused else { return }
+        isPaused = false
+        if isDownloading { downloadTask?.resume() }
+    }
     
     func cancel() {
-        if let continuation {
-            continuation.resume()
-        }
         cancelled = true
-        continuation = nil
-        downloadTask?.cancel()
+        isPaused = false
+        let task = downloadTask
+        let continuation = self.continuation
+        downloadTask = nil
+        self.continuation = nil
+        activeDownloadID = nil
         isDownloading = false
+        task?.cancel()
+        continuation?.resume()
     }
 }
 

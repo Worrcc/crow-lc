@@ -1381,10 +1381,20 @@ struct CrowDownloadBar: View {
                     .crowPress()
                     .accessibilityHint("Shows downloads")
                     if !store.installing {
+                        Button {
+                            if store.downloadPaused { store.resumeDownload() } else { store.pauseDownload() }
+                        } label: {
+                            Image(systemName: store.downloadPaused ? "play.fill" : "pause.fill")
+                                .font(.body.weight(.medium)).frame(width: 44, height: 44)
+                        }
+                        .crowPress()
+                        .disabled(!store.downloadPaused && !store.canPauseDownload)
+                        .accessibilityLabel(store.downloadPaused ? "Resume download" : "Pause download")
                         Button { store.cancelDownload() } label: {
                             Image(systemName: "xmark").font(.body.weight(.medium)).frame(width: 44, height: 44)
                         }
-                        .foregroundColor(.crowText)
+                        .crowPress()
+                        .disabled(store.downloader.cancelled)
                         .accessibilityLabel("Cancel download")
                     }
                 }
@@ -1429,6 +1439,8 @@ struct CrowDownloadsView: View {
         if store.active != nil {
             if store.installing {
                 parts.append("1 active · Authenticating")
+            } else if store.downloadPaused {
+                parts.append("1 active · Paused")
             } else {
                 parts.append(store.speed > 0 ? "1 active · \(crowBytes(Int64(store.speed)))/s" : "1 active")
             }
@@ -1552,7 +1564,7 @@ struct CrowDownloadsView: View {
                 }
             }
             HStack {
-                Text(store.installing ? "Authenticating…" : "Downloading")
+                Text(store.installing ? "Authenticating…" : (store.downloadPaused ? "Paused" : "Downloading"))
                     .font(.crowBody(15, weight: .semibold, relativeTo: .subheadline)).foregroundColor(.crowText)
                 Spacer()
                 if !store.installing {
@@ -1578,9 +1590,20 @@ struct CrowDownloadsView: View {
                         }
                     }
                 }
-                Button("Cancel") { store.cancelDownload() }
+                HStack(spacing: 8) {
+                    Button {
+                        if store.downloadPaused { store.resumeDownload() } else { store.pauseDownload() }
+                    } label: {
+                        Label(store.downloadPaused ? "Resume" : "Pause",
+                              systemImage: store.downloadPaused ? "play.fill" : "pause.fill")
+                    }
                     .buttonStyle(CrowButton(kind: .outline))
-                    .padding(.top, 4)
+                    .disabled(!store.downloadPaused && !store.canPauseDownload)
+                    Button("Cancel") { store.cancelDownload() }
+                        .buttonStyle(CrowButton(kind: .ghost))
+                        .disabled(store.downloader.cancelled)
+                }
+                .padding(.top, 4)
             } else {
                 Text("LiveContainer is signing and installing the app.")
                     .font(.crowBody(13, relativeTo: .footnote)).foregroundColor(.crowDim)

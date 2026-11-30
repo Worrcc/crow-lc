@@ -86,6 +86,7 @@ final class CrowStore: ObservableObject {
     /// App the launch cover shows while LC starts it.
     @Published private(set) var launching: CrowAppEntry?
     @Published private(set) var installing = false
+    @Published private(set) var downloadPaused = false
     @Published private(set) var received: Int64 = 0
     @Published private(set) var total: Int64 = 0
     /// Bytes per second, smoothed.
@@ -269,6 +270,7 @@ final class CrowStore: ObservableObject {
         }
         active = app
         installing = false
+        downloadPaused = false
         received = 0
         total = downloadSize(app) ?? 0
         speed = 0
@@ -291,12 +293,14 @@ final class CrowStore: ObservableObject {
             }
             try? fm.removeItem(at: file)
             active = nil
+            downloadPaused = false
             return
         }
         if downloader.cancelled {
             record(app, status: .canceled)
             try? fm.removeItem(at: file)
             active = nil
+            downloadPaused = false
             return
         }
         guard fm.fileExists(atPath: file.path) else {
@@ -304,6 +308,7 @@ final class CrowStore: ObservableObject {
             record(app, status: .failed, error: why)
             message = why
             active = nil
+            downloadPaused = false
             return
         }
         if model.ipaInstallRunning {
@@ -311,6 +316,7 @@ final class CrowStore: ObservableObject {
             record(app, status: .failed, error: why)
             try? fm.removeItem(at: file)
             active = nil
+            downloadPaused = false
             message = why
             return
         }
@@ -318,6 +324,7 @@ final class CrowStore: ObservableObject {
             record(app, status: .canceled)
             try? fm.removeItem(at: file)
             active = nil
+            downloadPaused = false
             return
         }
         if model.ipaInstallRunning || lcDownloader.isDownloading {
@@ -325,12 +332,14 @@ final class CrowStore: ObservableObject {
             record(app, status: .failed, error: why)
             try? fm.removeItem(at: file)
             active = nil
+            downloadPaused = false
             message = why
             return
         }
 
         let start = Date()
         pending = (app, start, file)
+        downloadPaused = false
         installing = true
         // never stuck: unblock the bar if LC hangs (pending stays, so a late install still gets recorded)
         Task { [weak self] in
@@ -368,6 +377,7 @@ final class CrowStore: ObservableObject {
             record(app, status: .failed, error: why)
             message = why
             finishFailed(start)
+            downloadPaused = false
         }
     }
 
@@ -375,6 +385,7 @@ final class CrowStore: ObservableObject {
         guard let p = pending, p.start == start else { return }
         try? FileManager.default.removeItem(at: p.file)
         pending = nil
+        downloadPaused = false
         if active?.id == p.app.id {
             active = nil
             installing = false
@@ -383,7 +394,26 @@ final class CrowStore: ObservableObject {
 
     func cancelDownload() {
         guard !installing else { return }
+        downloadPaused = false
         downloader.cancel()
+    }
+
+    var canPauseDownload: Bool {
+        active != nil && !installing && !downloader.cancelled
+            && (downloader.isDownloading || simulatingTestDownload)
+    }
+
+    func pauseDownload() {
+        guard canPauseDownload, !downloadPaused else { return }
+        downloadPaused = true
+        speed = 0
+        downloader.pause()
+    }
+
+    func resumeDownload() {
+        guard downloadPaused else { return }
+        downloadPaused = false
+        downloader.resume()
     }
 
     /// The test IPA is tiny; simulate its remaining transfer so the progress UI can be exercised for longer.
@@ -398,14 +428,20 @@ final class CrowStore: ObservableObject {
         simulatingTestDownload = true
         defer { simulatingTestDownload = false }
         let startingBytes = received
-        let started = Date()
+        var lastProgressAt = Date()
         while received < total {
             try? await Task.sleep(nanoseconds: 100_000_000)
             guard !downloader.cancelled else { return false }
-            let elapsed = max(Date().timeIntervalSince(started), 0.1)
+            let now = Date()
+            guard !downloadPaused else {
+                lastProgressAt = now
+                continue
+            }
+            let elapsed = max(now.timeIntervalSince(lastProgressAt), 0)
+            lastProgressAt = now
             let simulatedBytes = Int64(elapsed * CrowDefaults.testAppSimulationSpeed)
-            received = min(total, startingBytes + simulatedBytes)
-            speed = Double(received - startingBytes) / elapsed
+            received = min(total, received + simulatedBytes)
+            speed = CrowDefaults.testAppSimulationSpeed
         }
         return !downloader.cancelled
     }
@@ -451,11 +487,14 @@ final class CrowStore: ObservableObject {
 
     /// Seconds left at the current speed.
     var eta: TimeInterval? {
-        speed > 0 && total > received ? Double(total - received) / speed : nil
+        !downloadPaused && speed > 0 && total > received ? Double(total - received) / speed : nil
     }
 
     var statusLine: String {
         if installing { return "Authenticating…" }
+        if downloadPaused {
+            return total > 0 ? "Paused · \(crowBytes(received)) of \(crowBytes(total))" : "Paused · \(crowBytes(received))"
+        }
         var line = "Downloading · \(crowBytes(received))"
         if total > 0 { line += " of \(crowBytes(total))" }
         if speed > 0 { line += " · \(crowBytes(Int64(speed)))/s" }
@@ -542,6 +581,7 @@ final class CrowStore: ObservableObject {
         if active?.id == p.app.id {
             active = nil
             installing = false
+            downloadPaused = false
         }
         UserDefaults.standard.set(recorded, forKey: CrowDefaults.installedKey)
         try? FileManager.default.removeItem(at: p.file)
