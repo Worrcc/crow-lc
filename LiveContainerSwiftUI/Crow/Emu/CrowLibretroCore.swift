@@ -39,6 +39,8 @@ final class CrowLibretroCore: CrowEmuCore {
     private var frameWidth = 1, frameHeight = 1, bytesPerRow = 4
     private var audioSamples: [Int16] = []
     private var buttons: CrowEmuButtons = []
+    private var touch: CGPoint?
+    private var variableStrings: [String: UnsafeMutablePointer<CChar>] = [:]
     private(set) var audioSampleRate = 48000.0
 
     init(table: CrowRetroCore) {
@@ -149,6 +151,8 @@ final class CrowLibretroCore: CrowEmuCore {
         free(systemDirectory); systemDirectory = nil
         free(saveDirectory); saveDirectory = nil
         free(romPath); romPath = nil
+        variableStrings.values.forEach { free($0) }; variableStrings = [:]
+        touch = nil
         romData?.deallocate(); romData = nil
         batteryURL = nil
         buttons = []
@@ -172,6 +176,18 @@ final class CrowLibretroCore: CrowEmuCore {
     }
 
     func setInput(_ buttons: CrowEmuButtons) { self.buttons = buttons }
+    func setTouch(_ point: CGPoint?) { touch = point }
+
+    /// Core options the host fixes. melonDS: FreeBIOS needs direct boot, one stacked software-rendered frame, touch pointer.
+    private static let variables: [String: String] = [
+        "melonds_boot_directly": "enabled",
+        "melonds_console_mode": "DS",
+        "melonds_screen_layout": "Top/Bottom",
+        "melonds_screen_gap": "0",
+        "melonds_touch_mode": "Touch",
+        "melonds_threaded_renderer": "disabled",
+        "melonds_opengl_renderer": "disabled",
+    ]
 
     private func writeBatterySave() throws {
         guard loaded, let batteryURL else { return }
@@ -227,8 +243,14 @@ final class CrowLibretroCore: CrowEmuCore {
             data.assumingMemoryBound(to: UnsafePointer<CChar>?.self).pointee = UnsafePointer(path)
             return true
         case UInt32(RETRO_ENVIRONMENT_GET_VARIABLE):
-            data.assumingMemoryBound(to: retro_variable.self).pointee.value = nil
-            return false
+            let variable = data.assumingMemoryBound(to: retro_variable.self)
+            guard let key = variable.pointee.key.map({ String(cString: $0) }), let value = Self.variables[key] else {
+                variable.pointee.value = nil
+                return false
+            }
+            if variableStrings[key] == nil { variableStrings[key] = strdup(value) }
+            variable.pointee.value = UnsafePointer(variableStrings[key])
+            return true
         case UInt32(RETRO_ENVIRONMENT_SET_GEOMETRY):
             let next = data.assumingMemoryBound(to: retro_game_geometry.self).pointee
             guard next.base_width > 0, next.base_height > 0,
@@ -318,6 +340,15 @@ final class CrowLibretroCore: CrowEmuCore {
     }
 
     fileprivate func input(port: UInt32, device: UInt32, index: UInt32, id: UInt32) -> Int16 {
+        if port == 0, device & 0xFF == UInt32(RETRO_DEVICE_POINTER), index == 0 {
+            guard let touch else { return 0 }
+            switch id {
+            case UInt32(RETRO_DEVICE_ID_POINTER_PRESSED): return 1
+            case UInt32(RETRO_DEVICE_ID_POINTER_X): return Int16((touch.x * 2 - 1) * 0x7fff)
+            case UInt32(RETRO_DEVICE_ID_POINTER_Y): return Int16((touch.y * 2 - 1) * 0x7fff)
+            default: return 0
+            }
+        }
         guard port == 0, device & 0xFF == UInt32(RETRO_DEVICE_JOYPAD), index == 0 else { return 0 }
         let button: CrowEmuButtons
         switch id {

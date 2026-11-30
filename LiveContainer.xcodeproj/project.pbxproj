@@ -38,6 +38,7 @@
 		C0517C01000000000000AC01 /* CrowRetroAPI in Frameworks */ = {isa = PBXBuildFile; productRef = C0517C01000000000000AC02 /* CrowRetroAPI */; };
 		C0517C01000000000000AD01 /* CrowCoreNES in Frameworks */ = {isa = PBXBuildFile; productRef = C0517C01000000000000AD02 /* CrowCoreNES */; };
 		C0517C01000000000000AE01 /* CrowCoreSNES in Frameworks */ = {isa = PBXBuildFile; productRef = C0517C01000000000000AE02 /* CrowCoreSNES */; };
+		C0517C01000000000000AE11 /* CrowCoreDS in Frameworks */ = {isa = PBXBuildFile; productRef = C0517C01000000000000AE12 /* CrowCoreDS */; };
 		C0517C0200000000000B000F /* StikJIT.xcframework in Frameworks */ = {isa = PBXBuildFile; fileRef = C0517C0200000000000B000E /* StikJIT.xcframework */; };
 		C0517C0200000000000B0010 /* StikJIT.xcframework in Embed Frameworks */ = {isa = PBXBuildFile; fileRef = C0517C0200000000000B000E /* StikJIT.xcframework */; settings = {ATTRIBUTES = (CodeSignOnCopy, RemoveHeadersOnCopy, ); }; };
 		C0517C0200000000000B000D /* JITHelper.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = C0517C0200000000000B0002 /* JITHelper.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
@@ -363,6 +364,7 @@
 				C0517C01000000000000AB01 /* CrowMGBA in Frameworks */,
 				C0517C01000000000000AC01 /* CrowRetroAPI in Frameworks */,
 				C0517C01000000000000AE01 /* CrowCoreSNES in Frameworks */,
+				C0517C01000000000000AE11 /* CrowCoreDS in Frameworks */,
 				C0517C01000000000000AD01 /* CrowCoreNES in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
@@ -610,6 +612,7 @@
 				C0517C01000000000000AB02 /* CrowMGBA */,
 				C0517C01000000000000AC02 /* CrowRetroAPI */,
 				C0517C01000000000000AE02 /* CrowCoreSNES */,
+				C0517C01000000000000AE12 /* CrowCoreDS */,
 				C0517C01000000000000AD02 /* CrowCoreNES */,
 			);
 			productName = LiveContainerSwiftUI;
@@ -919,6 +922,7 @@
 				C0517C01000000000000AB03 /* XCLocalSwiftPackageReference "ios-emu/CrowMGBA" */,
 				C0517C01000000000000AC03 /* XCLocalSwiftPackageReference "ios-emu/CrowRetroAPI" */,
 				C0517C01000000000000AE03 /* XCLocalSwiftPackageReference "ios-emu/CrowCoreSNES" */,
+				C0517C01000000000000AE13 /* XCLocalSwiftPackageReference "ios-emu/CrowCoreNDS" */,
 				C0517C01000000000000AD03 /* XCLocalSwiftPackageReference "ios-emu/CrowCoreNES" */,
 			);
 			preferredProjectObjectVersion = 56;
@@ -2255,6 +2259,10 @@
 			isa = XCLocalSwiftPackageReference;
 			relativePath = "ios-emu/CrowCoreSNES";
 		};
+		C0517C01000000000000AE13 /* XCLocalSwiftPackageReference "ios-emu/CrowCoreNDS" */ = {
+			isa = XCLocalSwiftPackageReference;
+			relativePath = "ios-emu/CrowCoreNDS";
+		};
 /* End XCLocalSwiftPackageReference section */
 
 /* Begin XCSwiftPackageProductDependency section */
@@ -2282,6 +2290,11 @@
 			isa = XCSwiftPackageProductDependency;
 			package = C0517C01000000000000AE03 /* XCLocalSwiftPackageReference "ios-emu/CrowCoreSNES" */;
 			productName = CrowCoreSNES;
+		};
+		C0517C01000000000000AE12 /* CrowCoreDS */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = C0517C01000000000000AE13 /* XCLocalSwiftPackageReference "ios-emu/CrowCoreNDS" */;
+			productName = CrowCoreDS;
 		};
 /* End XCSwiftPackageProductDependency section */
 	};

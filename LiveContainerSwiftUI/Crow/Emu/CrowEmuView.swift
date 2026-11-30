@@ -8,14 +8,14 @@ import CrowSyncCore
 func crowMakeEmuCore(for system: CrowEmuSystem) throws -> CrowEmuCore {
     switch system {
     case .gba, .gb, .gbc: return CrowMGBACore()
-    case .nes, .snes:
+    case .nes, .snes, .nds:
         guard let core = CrowRetroRegistry.core(for: system) else {
             throw CrowEmuError.failed("This system isn't available in this build")
         }
         return core
-    case .n64, .nds:
-        // TODO: N64 needs an analog stick and C buttons; DS needs two screens and touch input.
-        throw CrowEmuError.failed("N64 and DS playback is not supported yet.")
+    case .n64:
+        // TODO: N64 needs an analog stick and C buttons.
+        throw CrowEmuError.failed("N64 playback is not supported yet.")
     }
 }
 
@@ -54,6 +54,7 @@ final class CrowEmuSession: ObservableObject {
             try FileManager.default.createDirectory(at: CrowEmuStorage.savesDir, withIntermediateDirectories: true)
             try core.load(romURL: game.romURL, batterySaveURL: game.batteryURL)
             self.core = core
+            screenView.onTouch = { [weak core] point in core?.setTouch(point) }
         } catch {
             errorText = error.localizedDescription
         }
@@ -259,6 +260,8 @@ final class CrowEmuScreenView: UIView {
     private let screen = CALayer()
     private var contentSize = CGSize(width: 240, height: 160)
     var integerScale = false { didSet { setNeedsLayout() } }
+    /// Touch as 0...1 across the game image, nil on release.
+    var onTouch: ((CGPoint?) -> Void)?
 
     override init(frame: CGRect) {
         super.init(frame: frame)
@@ -272,6 +275,17 @@ final class CrowEmuScreenView: UIView {
     }
 
     required init?(coder: NSCoder) { fatalError("init(coder:) is not used") }
+
+    private func report(_ touches: Set<UITouch>) {
+        guard let onTouch, let t = touches.first, screen.frame.width > 0 else { return }
+        let p = t.location(in: self)
+        onTouch(CGPoint(x: min(max((p.x - screen.frame.minX) / screen.frame.width, 0), 1),
+                        y: min(max((p.y - screen.frame.minY) / screen.frame.height, 0), 1)))
+    }
+    override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent?) { report(touches) }
+    override func touchesMoved(_ touches: Set<UITouch>, with event: UIEvent?) { report(touches) }
+    override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent?) { onTouch?(nil) }
+    override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent?) { onTouch?(nil) }
 
     func show(_ image: CGImage) {
         CATransaction.begin()
@@ -322,8 +336,8 @@ struct CrowEmuView: View {
             let landscape = geo.size.width > geo.size.height
             ZStack(alignment: .top) {
                 Color.black.ignoresSafeArea()
-                if session.game.system == .n64 || session.game.system == .nds {
-                    Text("N64 and DS playback is not supported yet.")
+                if session.game.system == .n64 {
+                    Text("N64 playback is not supported yet.")
                         .foregroundColor(.crowTextPrimary)
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                         .padding()
@@ -338,7 +352,7 @@ struct CrowEmuView: View {
                 } else {
                     VStack(spacing: 16) {
                         CrowEmuScreen(view: session.screenView)
-                            .frame(height: min(geo.size.width * 2 / 3, geo.size.height * 0.5))
+                            .frame(height: session.game.system == .nds ? min(geo.size.width * 1.5, geo.size.height * 0.62) : min(geo.size.width * 2 / 3, geo.size.height * 0.5))
                             .padding(.top, 52)
                         Spacer(minLength: 0)
                         HStack(alignment: .bottom) {
