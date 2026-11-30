@@ -44,7 +44,12 @@ struct CrowRadialAction: Identifiable {
     let run: () -> Void
 }
 
-/// Dimmed overlay with the pressed icon left lit; round actions pop out of the icon and fan to its right. Fills the screen, so local == global coordinates.
+private struct CrowBlur: UIViewRepresentable {
+    func makeUIView(context: Context) -> UIVisualEffectView { UIVisualEffectView(effect: UIBlurEffect(style: .systemUltraThinMaterialDark)) }
+    func updateUIView(_ uiView: UIVisualEffectView, context: Context) {}
+}
+
+/// Blurred, dimmed overlay with the pressed icon left lit; round actions pop out of the icon and fan to its right. Fills the screen, so local == global coordinates.
 struct CrowRadialMenu: View {
     let anchor: CGRect
     let actions: [CrowRadialAction]
@@ -63,14 +68,17 @@ struct CrowRadialMenu: View {
             let hole = CGRect(x: origin.x - iconSize / 2, y: origin.y - iconSize / 2, width: iconSize, height: iconSize)
             let n = Double(actions.count)
             ZStack {
-                // dim everything except the icon
-                Path { p in
+                // blur and dim everything except the icon
+                let dimmed = Path { p in
                     p.addRect(CGRect(origin: .zero, size: geo.size).insetBy(dx: -50, dy: -200))
                     p.addRoundedRect(in: hole, cornerSize: CGSize(width: 13, height: 13))
                 }
-                .fill(Color.black.opacity(0.75), style: FillStyle(eoFill: true))
-                .contentShape(Rectangle())
-                .onTapGesture { dismiss() }
+                CrowBlur()
+                    .mask(dimmed.fill(style: FillStyle(eoFill: true)))
+                dimmed
+                    .fill(Color.black.opacity(0.5), style: FillStyle(eoFill: true))
+                    .contentShape(Rectangle())
+                    .onTapGesture { dismiss() }
 
                 ForEach(Array(actions.enumerated()), id: \.element.id) { i, a in
                     let angle = (Double(i) - (n - 1) / 2) * step * .pi / 180
