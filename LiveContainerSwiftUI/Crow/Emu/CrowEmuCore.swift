@@ -28,6 +28,12 @@ protocol CrowEmuCore: AnyObject {
     func saveState() throws -> Data
     func loadState(_ data: Data) throws
     func reset()
+    /// Touch point as 0...1 across the whole video frame, nil when released. Only the DS core uses it.
+    func setTouch(_ point: CGPoint?)
+}
+
+extension CrowEmuCore {
+    func setTouch(_ point: CGPoint?) {}
 }
 
 enum CrowEmuError: LocalizedError {
