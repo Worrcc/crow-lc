@@ -317,27 +317,6 @@ struct CrowLibraryView: View {
             .background(RoundedRectangle(cornerRadius: crowRadius, style: .continuous).fill(Color.crowCard))
             .overlay(RoundedRectangle(cornerRadius: crowRadius, style: .continuous)
                 .strokeBorder(Color.crowCardEdge, lineWidth: 1))
-
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 8) {
-                    ForEach(CrowLibraryFilter.allCases, id: \.self) { mode in
-                        let on = filter == mode
-                        Button { filter = mode } label: {
-                            Text(mode.title)
-                                .font(.crowBody(13, weight: on ? .semibold : .regular, relativeTo: .footnote))
-                                .foregroundColor(on ? .crowTealText : .crowText)
-                                .lineLimit(1)
-                                .padding(.horizontal, 14)
-                                .frame(minHeight: 36)
-                                .background(Capsule().fill(on ? Color.crowTeal.opacity(0.18) : Color.crowSurface2))
-                                .overlay(Capsule().strokeBorder(on ? Color.crowTeal.opacity(0.55) : Color.crowLine, lineWidth: 1))
-                        }
-                        .crowPress()
-                        .accessibilityLabel(mode.title)
-                        .accessibilityAddTraits(on ? .isSelected : [])
-                    }
-                }
-            }
         }
     }
 
@@ -570,13 +549,22 @@ struct CrowLibraryView: View {
 
     private var sortMenu: some View {
         Menu {
-            ForEach(CrowLibrarySort.allCases, id: \.self) { mode in
-                Button { sortRaw = mode.rawValue } label: {
-                    if mode == sort { Label(mode.title, systemImage: "checkmark") } else { Text(mode.title) }
+            Section("Sort by") {
+                ForEach(CrowLibrarySort.allCases, id: \.self) { mode in
+                    Button { sortRaw = mode.rawValue } label: {
+                        if mode == sort { Label(mode.title, systemImage: "checkmark") } else { Text(mode.title) }
+                    }
+                }
+            }
+            Section("Show") {
+                ForEach(CrowLibraryFilter.allCases, id: \.self) { mode in
+                    Button { filter = mode } label: {
+                        if mode == filter { Label(mode.title, systemImage: "checkmark") } else { Text(mode.title) }
+                    }
                 }
             }
         } label: { roundIcon("arrow.up.arrow.down") }
-        .accessibilityLabel("Sort")
+        .accessibilityLabel("Sort and filter")
     }
 
     private var header: some View {
@@ -762,7 +750,7 @@ private struct CrowInstallSheet: View {
     }
 
     private var detail: String {
-        [versionLine, app.size.map(crowBytes), app.ipa.host].compactMap { $0 }.joined(separator: " · ")
+        [versionLine, store.downloadSize(app).map(crowBytes), app.ipa.host].compactMap { $0 }.joined(separator: " · ")
     }
 
     var body: some View {
@@ -1115,7 +1103,7 @@ struct CrowAppPage: View {
         let info = lc?.appInfo
         if let app {
             items.append(("Version", app.version))
-            if let size = app.size { items.append(("Size", crowBytes(size))) }
+            if let size = store.downloadSize(app) { items.append(("Size", crowBytes(size))) }
         } else if let version = installedVersion(lc) {
             items.append(("Version", version))
         }
@@ -1605,6 +1593,8 @@ struct CrowSettingsView: View {
     @ObservedObject var store: CrowStore
     @ObservedObject private var sync = CrowSync.shared
     @AppStorage(CrowDefaults.manifestKey) private var manifestURL = CrowDefaults.manifestURL
+    @AppStorage(CrowDefaults.testAppAlwaysUpdateKey) private var testAppAlwaysUpdate = true
+    @AppStorage(CrowDefaults.testAppSizeMBKey) private var testAppSizeMB = CrowDefaults.testAppDefaultSizeMB
     @EnvironmentObject private var sharedModel: SharedModel
     @State private var showLCSettings = false
 
@@ -1671,6 +1661,37 @@ struct CrowSettingsView: View {
                         .foregroundColor(.crowDim)
                         .padding(.horizontal, 4)
                     }
+
+                    CrowEyebrow("Crow Test App").padding(.top, 16)
+                    VStack(alignment: .leading, spacing: 12) {
+                        Toggle(isOn: $testAppAlwaysUpdate) {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text("Always show Update").font(.crowBody(15, weight: .semibold, relativeTo: .subheadline))
+                                    .foregroundColor(.crowTextPrimary)
+                                Text("Keep the test app's Update action available after installing.")
+                                    .font(.crowBody(13, relativeTo: .footnote)).foregroundColor(.crowDim)
+                            }
+                        }
+                        .tint(.crowTeal)
+
+                        CrowHairline()
+
+                        VStack(alignment: .leading, spacing: 6) {
+                            HStack {
+                                Text("Simulated download size").font(.crowBody(15, weight: .semibold, relativeTo: .subheadline))
+                                    .foregroundColor(.crowTextPrimary)
+                                Spacer()
+                                Text(testAppSizeLabel).font(.crowMono(13, relativeTo: .footnote)).foregroundColor(.crowTealText)
+                            }
+                            Slider(value: $testAppSizeMB, in: 0...CrowDefaults.testAppMaximumSizeMB, step: 1)
+                                .tint(.crowTeal)
+                                .accessibilityLabel("Crow Test App simulated download size")
+                            Text("After the small IPA downloads, Crow simulates the remaining progress at 1 MiB/s. Set to 0 to use the manifest size without simulation.")
+                                .font(.crowBody(13, relativeTo: .footnote)).foregroundColor(.crowDim)
+                        }
+                    }
+                    .padding(16)
+                    .crowCard()
 
                     CrowEyebrow("Sync").padding(.top, 16)
                     NavigationLink(destination: CrowSyncSettingsView()) {
@@ -1752,6 +1773,8 @@ struct CrowSettingsView: View {
         }
         .navigationViewStyle(.stack)
         .tint(.crowViolet)
+        .onChange(of: testAppAlwaysUpdate) { _ in store.testSettingsChanged() }
+        .onChange(of: testAppSizeMB) { _ in store.testSettingsChanged() }
         // a livecontainer://certificate link lands on this tab: open LC's page, whose onAppear consumes the link
         .onAppear { openCertificateLink() }
         .onChange(of: sharedModel.deepLink) { _ in openCertificateLink() }
@@ -1782,6 +1805,10 @@ struct CrowSettingsView: View {
         case "bundled": return "Offline – showing the built-in list (\(loaded)). \(store.lastError ?? "")"
         default: return store.lastError ?? "Not loaded yet."
         }
+    }
+
+    private var testAppSizeLabel: String {
+        testAppSizeMB <= 0 ? "Manifest size" : "\(Int(testAppSizeMB)) MB"
     }
 }
 

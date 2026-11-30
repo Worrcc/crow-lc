@@ -63,6 +63,12 @@ enum CrowDefaults {
     static let manifestURL = "https://raw.githubusercontent.com/Worrcc/crow-lc/main/apps.json"
     static let installedKey = "crow.installedBuilds"
     static let historyKey = "crow.downloadHistory"
+    static let testAppID = "crow-test-app"
+    static let testAppAlwaysUpdateKey = "crow.testAppAlwaysUpdate"
+    static let testAppSizeMBKey = "crow.testAppSizeMB"
+    static let testAppDefaultSizeMB = 16.0
+    static let testAppMaximumSizeMB = 512.0
+    static let testAppSimulationSpeed = 1_048_576.0 // 1 MiB/s
 }
 
 /// Manifest loading plus the hooks into LiveContainer. See docs/CROW_DESIGN.md.
@@ -84,6 +90,7 @@ final class CrowStore: ObservableObject {
     @Published private(set) var total: Int64 = 0
     /// Bytes per second, smoothed.
     @Published private(set) var speed: Double = 0
+    @Published private(set) var testSettingsRevision = 0
     @Published private(set) var history: [CrowDownloadRecord] = UserDefaults.standard.data(forKey: CrowDefaults.historyKey)
         .flatMap { try? JSONDecoder().decode([CrowDownloadRecord].self, from: $0) } ?? []
 
@@ -91,6 +98,7 @@ final class CrowStore: ObservableObject {
     let downloader = DownloadHelper()
     private var lastSample: (date: Date, bytes: Int64)?
     private var byteWatcher: AnyCancellable?
+    private var simulatingTestDownload = false
 
     /// Builds Crow installed, keyed by bundle id (used when CFBundleVersion is not an integer).
     private var recorded: [String: Int] = UserDefaults.standard.dictionary(forKey: CrowDefaults.installedKey) as? [String: Int] ?? [:]
@@ -103,6 +111,13 @@ final class CrowStore: ObservableObject {
 
     private var cacheFile: URL {
         FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0].appendingPathComponent("crow-apps.json")
+    }
+
+    private var configuredTestAppSizeMB: Double {
+        let configured = UserDefaults.standard.object(forKey: CrowDefaults.testAppSizeMBKey) as? Double
+            ?? CrowDefaults.testAppDefaultSizeMB
+        guard configured.isFinite else { return CrowDefaults.testAppDefaultSizeMB }
+        return min(max(configured, 0), CrowDefaults.testAppMaximumSizeMB)
     }
 
     private init() {
@@ -217,9 +232,24 @@ final class CrowStore: ObservableObject {
 
     func status(_ app: CrowAppEntry) -> CrowAppStatus {
         guard lcApp(app) != nil else { return .notInstalled }
+        if app.id == CrowDefaults.testAppID,
+           (UserDefaults.standard.object(forKey: CrowDefaults.testAppAlwaysUpdateKey) as? Bool ?? true) {
+            return .update
+        }
         // Unknown build (not installed by Crow, non-numeric CFBundleVersion): offer the update so the state becomes known.
         guard let build = installedBuild(app) else { return .update }
         return build < app.build ? .update : .installed
+    }
+
+    /// Size shown for Crow Test App and used as its simulated progress target. Zero uses the manifest size.
+    func downloadSize(_ app: CrowAppEntry) -> Int64? {
+        guard app.id == CrowDefaults.testAppID else { return app.size }
+        guard configuredTestAppSizeMB > 0 else { return app.size }
+        return Int64(configuredTestAppSizeMB * 1_048_576)
+    }
+
+    func testSettingsChanged() {
+        testSettingsRevision += 1
     }
 
     // MARK: actions
@@ -240,7 +270,7 @@ final class CrowStore: ObservableObject {
         active = app
         installing = false
         received = 0
-        total = app.size ?? 0
+        total = downloadSize(app) ?? 0
         speed = 0
         lastSample = nil
 
@@ -277,6 +307,20 @@ final class CrowStore: ObservableObject {
             return
         }
         if model.ipaInstallRunning {
+            let why = "LiveContainer is already installing an app. Try again when it has finished."
+            record(app, status: .failed, error: why)
+            try? fm.removeItem(at: file)
+            active = nil
+            message = why
+            return
+        }
+        guard await simulateTestDownloadTail(for: app, file: file) else {
+            record(app, status: .canceled)
+            try? fm.removeItem(at: file)
+            active = nil
+            return
+        }
+        if model.ipaInstallRunning || lcDownloader.isDownloading {
             let why = "LiveContainer is already installing an app. Try again when it has finished."
             record(app, status: .failed, error: why)
             try? fm.removeItem(at: file)
@@ -342,9 +386,33 @@ final class CrowStore: ObservableObject {
         downloader.cancel()
     }
 
+    /// The test IPA is tiny; simulate its remaining transfer so the progress UI can be exercised for longer.
+    private func simulateTestDownloadTail(for app: CrowAppEntry, file: URL) async -> Bool {
+        guard app.id == CrowDefaults.testAppID, configuredTestAppSizeMB > 0 else { return !downloader.cancelled }
+        let attributes = try? FileManager.default.attributesOfItem(atPath: file.path)
+        let actualBytes = (attributes?[.size] as? NSNumber)?.int64Value ?? received
+        received = max(received, actualBytes)
+        total = max(total, downloadSize(app) ?? total)
+        guard total > received else { return !downloader.cancelled }
+
+        simulatingTestDownload = true
+        defer { simulatingTestDownload = false }
+        let startingBytes = received
+        let started = Date()
+        while received < total {
+            try? await Task.sleep(nanoseconds: 100_000_000)
+            guard !downloader.cancelled else { return false }
+            let elapsed = max(Date().timeIntervalSince(started), 0.1)
+            let simulatedBytes = Int64(elapsed * CrowDefaults.testAppSimulationSpeed)
+            received = min(total, startingBytes + simulatedBytes)
+            speed = Double(received - startingBytes) / elapsed
+        }
+        return !downloader.cancelled
+    }
+
     /// Keeps failed and canceled attempts in Downloads so they can be retried or dismissed.
     private func record(_ app: CrowAppEntry, status: CrowDownloadStatus, error: String? = nil) {
-        let entry = CrowDownloadRecord(name: app.name, version: app.version, size: app.size,
+        let entry = CrowDownloadRecord(name: app.name, version: app.version, size: downloadSize(app),
                                        icon: app.icon, date: Date(), appID: app.id,
                                        status: status, error: error, app: app)
         history.insert(entry, at: 0)
@@ -396,9 +464,15 @@ final class CrowStore: ObservableObject {
 
     /// Byte counts from the helper; speed is an EMA over >=0.5s windows (about 1s of smoothing).
     private func sample(_ bytes: Int64, _ expected: Int64) {
-        guard active != nil, !installing else { return }
-        if expected > 0 { total = expected } // -1 without Content-Length: keep the manifest size
-        received = bytes
+        guard active != nil, !installing, !simulatingTestDownload else { return }
+        if expected > 0 {
+            if let app = active, app.id == CrowDefaults.testAppID, let configured = downloadSize(app) {
+                total = max(configured, expected)
+            } else {
+                total = expected
+            }
+        } // -1 without Content-Length: keep the manifest size
+        received = max(received, bytes)
         let now = Date()
         guard let last = lastSample else {
             lastSample = (now, bytes)
@@ -460,7 +534,7 @@ final class CrowStore: ObservableObject {
         recorded[p.app.bundleID] = p.app.build
         // A success supersedes earlier attempts for this app.
         history.removeAll { $0.appID == p.app.id && $0.state != .completed }
-        history.insert(CrowDownloadRecord(name: p.app.name, version: p.app.version, size: p.app.size,
+        history.insert(CrowDownloadRecord(name: p.app.name, version: p.app.version, size: downloadSize(p.app),
                                           icon: p.app.icon, date: Date(), appID: p.app.id,
                                           status: .completed, error: nil, app: p.app), at: 0)
         history = Array(history.prefix(20))
