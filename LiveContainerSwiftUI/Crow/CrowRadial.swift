@@ -73,10 +73,14 @@ struct CrowRadialMenu: View {
                     p.addRect(CGRect(origin: .zero, size: geo.size).insetBy(dx: -50, dy: -200))
                     p.addRoundedRect(in: hole, cornerSize: CGSize(width: 13, height: 13))
                 }
+                // blur is strongest next to the icon and fades out with distance
                 CrowBlur()
                     .mask(dimmed.fill(style: FillStyle(eoFill: true)))
+                    .mask(RadialGradient(colors: [.white.opacity(0.7), .white.opacity(0.35), .clear],
+                                         center: UnitPoint(x: origin.x / geo.size.width, y: origin.y / geo.size.height),
+                                         startRadius: 30, endRadius: 420))
                 dimmed
-                    .fill(Color.black.opacity(0.5), style: FillStyle(eoFill: true))
+                    .fill(Color.black.opacity(0.35), style: FillStyle(eoFill: true))
                     .contentShape(Rectangle())
                     .onTapGesture { dismiss() }
 
