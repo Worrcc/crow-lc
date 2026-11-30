@@ -131,9 +131,17 @@ enum CrowMods {
         let started = source.startAccessingSecurityScopedResource()
         defer { if started { source.stopAccessingSecurityScopedResource() } }
         let name = source.lastPathComponent
-        // replaces a same-named mod, enabled or disabled
-        try? delete(name, in: container)
-        try FileManager.default.copyItem(at: source, to: dir.appendingPathComponent(name))
+        guard (name as NSString).pathExtension.lowercased() == "zip" else {
+            // replaces a same-named mod, enabled or disabled
+            try? delete(name, in: container)
+            try FileManager.default.copyItem(at: source, to: dir.appendingPathComponent(name))
+            return
+        }
+        // A zip is a modpack: pull out its .hmod files so Horizon can load them directly.
+        // Only a .zip extension is treated as an archive - a .hmod is itself a zip.
+        let data = try Data(contentsOf: source, options: .mappedIfSafe)
+        let installed = try CrowModZip.installMods(from: data, into: dir)
+        guard !installed.isEmpty else { throw CrowModZip.ImportError.noMods }
     }
 }
 
