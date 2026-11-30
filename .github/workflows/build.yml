@@ -58,6 +58,19 @@ jobs:
             sleep 15
           done
           [ "$ok" = 1 ]
+      - name: Publish versioned release
+        if: github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          # per-build asset so source.json's version always matches its download, whatever order runs finish in
+          v="v$(cat version.txt)"
+          for i in 1 2 3; do
+            gh release create "$v" Crow.ipa -R "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "Crow $v" --notes "Unsigned build of ${GITHUB_SHA}." --prerelease && exit 0
+            gh release view "$v" -R "$GITHUB_REPOSITORY" >/dev/null 2>&1 && exit 0
+            sleep 15
+          done
+          exit 1
       - name: Update SideStore source
         if: github.ref == 'refs/heads/main'
         run: |

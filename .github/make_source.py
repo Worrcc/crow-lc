@@ -18,7 +18,7 @@ json.dump({
             "version": ver,
             "date": datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
             "size": os.path.getsize(ipa), "minOSVersion": "16.0",
-            "downloadURL": f"https://github.com/{repo}/releases/download/latest/Crow.ipa",
+            "downloadURL": f"https://github.com/{repo}/releases/download/v{ver}/Crow.ipa",
             "localizedDescription": f"Build {ver}",
         }],
         "appPermissions": {"entitlements": [], "privacy": {}},
