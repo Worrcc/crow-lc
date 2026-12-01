@@ -1668,7 +1668,7 @@ struct CrowSettingsView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 12) {
                     // tab root now, so no Done button
-                    Text("Settings").font(.crowDisplay(34, relativeTo: .largeTitle)).foregroundColor(.crowTextPrimary)
+                    Text("Settings").font(.crowDisplay(34, relativeTo: .largeTitle)).foregroundColor(.crowTextPrimary).padding(.bottom, 4)
                     if updates.showNotice, let latest = updates.latest {
                         VStack(alignment: .leading, spacing: 10) {
                             Label("Update available", systemImage: "arrow.down.circle.fill")
