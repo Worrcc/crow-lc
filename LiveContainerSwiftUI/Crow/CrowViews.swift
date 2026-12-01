@@ -184,8 +184,9 @@ struct CrowLibraryView: View {
             }
             .listStyle(.plain)
             .refreshable { await store.refresh() }
-            // scrolling puts the keyboard away (a list-wide tap gesture here swallowed row taps)
+            // scrolling or tapping outside the field puts the keyboard away
             .modifier(CrowDismissKeyboardOnScroll())
+            .background(CrowTapOutsideDismiss())
             .background(
                 NavigationLink(destination: CrowDownloadsView(store: store), isActive: $showDownloads) { EmptyView() }
                     .hidden()
@@ -1916,6 +1917,42 @@ private struct CrowLicensesView: View {
             Text(title).font(.crowBody(17, weight: .semibold, relativeTo: .headline)).foregroundColor(.crowTextPrimary)
             Text(text).font(.crowBody(15, relativeTo: .subheadline)).foregroundColor(.crowText)
         }
+    }
+}
+
+/// Window-level tap watcher: never cancels touches, so row taps still work; ignores taps inside a text field.
+private struct CrowTapOutsideDismiss: UIViewRepresentable {
+    func makeCoordinator() -> Coordinator { Coordinator() }
+    func makeUIView(context: Context) -> UIView {
+        let v = UIView(); v.isUserInteractionEnabled = false
+        context.coordinator.host = v
+        return v
+    }
+    func updateUIView(_ uiView: UIView, context: Context) {}
+    static func dismantleUIView(_ uiView: UIView, coordinator: Coordinator) { coordinator.detach() }
+
+    final class Coordinator: NSObject, UIGestureRecognizerDelegate {
+        weak var host: UIView? { didSet { DispatchQueue.main.async { self.attach() } } }
+        private var tap: UITapGestureRecognizer?
+        private weak var window: UIWindow?
+
+        func attach() {
+            guard tap == nil, let w = host?.window else { return }
+            let t = UITapGestureRecognizer(target: self, action: #selector(tapped))
+            t.cancelsTouchesInView = false
+            t.delegate = self
+            w.addGestureRecognizer(t)
+            tap = t; window = w
+        }
+        func detach() { if let t = tap { window?.removeGestureRecognizer(t) }; tap = nil }
+
+        @objc private func tapped() {
+            UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
+        }
+        func gestureRecognizer(_ g: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
+            !(touch.view is UITextField || touch.view is UITextView || touch.view?.superview is UITextField)
+        }
+        func gestureRecognizer(_ g: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith o: UIGestureRecognizer) -> Bool { true }
     }
 }
 
