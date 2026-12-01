@@ -161,7 +161,7 @@ struct CrowLibraryView: View {
     var body: some View {
         NavigationView {
             List {
-                header.crowRow(top: 8, bottom: 12)
+                header.crowRow(top: 8, bottom: 16)
                 searchBar.crowRow(bottom: 12)
                 if store.apps.isEmpty && items.isEmpty && roms.isEmpty {
                     emptyState.crowRow(top: 48)
@@ -179,7 +179,7 @@ struct CrowLibraryView: View {
                     }
                 }
                 if !store.apps.isEmpty && (!visibleItems.isEmpty || !visibleROMs.isEmpty) {
-                    footer.crowRow(top: 24, bottom: 24)
+                    footer.crowRow(top: 24, bottom: 82) // clears the floating tab bar
                 }
             }
             .listStyle(.plain)
@@ -334,7 +334,14 @@ struct CrowLibraryView: View {
             .onTapGesture { searchTapped = Date(); searchFocused = true } // the list's tap-out must not undo this
             .background(RoundedRectangle(cornerRadius: crowRadius, style: .continuous).fill(Color.crowCard))
             .overlay(RoundedRectangle(cornerRadius: crowRadius, style: .continuous)
-                .strokeBorder(Color.crowCardEdge, lineWidth: 1))
+                .strokeBorder(searchFocused ? Color.crowTealText : Color.crowCardEdge, lineWidth: searchFocused ? 1.5 : 1))
+            .animation(.easeOut(duration: 0.15), value: searchFocused)
+            if searchFocused {
+                Button("Cancel") { query = ""; searchFocused = false }
+                    .font(.crowBody(15, weight: .medium, relativeTo: .subheadline))
+                    .foregroundColor(.crowTealText)
+                    .frame(maxWidth: .infinity, alignment: .trailing)
+            }
         }
     }
 
@@ -400,20 +407,20 @@ struct CrowLibraryView: View {
             ForEach(visibleROMs) { game in
                 Button { playingROM = game } label: {
                     HStack(spacing: 12) {
-                        Image(systemName: "gamecontroller.fill")
-                            .font(.system(size: 26))
-                            .foregroundColor(.crowTealText)
+                        Text(game.system.rawValue.uppercased())
+                            .font(.crowMono(15, weight: .bold, relativeTo: .headline))
+                            .foregroundColor(game.system.tileColor)
                             .frame(width: 64, height: 64)
-                            .background(RoundedRectangle(cornerRadius: 64 * 0.22, style: .continuous).fill(Color.crowBG))
+                            .background(RoundedRectangle(cornerRadius: 64 * 0.22, style: .continuous).fill(game.system.tileColor.opacity(0.16)))
                         VStack(alignment: .leading, spacing: 4) {
-                            Text(game.title).font(.crowBody(17, weight: .semibold, relativeTo: .headline)).foregroundColor(.crowTextPrimary).lineLimit(1)
+                            Text(crowCleanROMTitle(game.title)).font(.crowBody(17, weight: .semibold, relativeTo: .headline)).foregroundColor(.crowTextPrimary).lineLimit(1)
                             Text(game.system.rawValue.uppercased()).font(.crowMono(13, relativeTo: .footnote)).foregroundColor(.crowDim)
                         }
                         Spacer(minLength: 0)
-                        Image(systemName: "play.fill").foregroundColor(.crowTealText)
+                        CrowPlayCircle()
                     }
                     .padding(.horizontal, 12)
-                    .frame(height: 96)
+                    .frame(minHeight: 96)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .background(RoundedRectangle(cornerRadius: crowRadius, style: .continuous).fill(Color.crowSurface2))
                     .overlay(RoundedRectangle(cornerRadius: crowRadius, style: .continuous).strokeBorder(Color.white.opacity(0.06), lineWidth: 1))
@@ -563,7 +570,15 @@ struct CrowLibraryView: View {
         .padding(.horizontal, 16)
     }
 
-    private func roundIcon(_ symbol: String) -> some View { crowRoundIcon(symbol) }
+    private func roundIcon(_ symbol: String) -> some View {
+        Image(systemName: symbol)
+            .font(.crowBody(17, weight: .medium, relativeTo: .body))
+            .foregroundColor(.crowTextPrimary)
+            .frame(width: 40, height: 40)
+            .background(Circle().fill(Color.crowSurface2))
+            .frame(width: 44, height: 44)
+            .contentShape(Circle())
+    }
 
     private var sortMenu: some View {
         Menu {
@@ -619,7 +634,7 @@ struct CrowLibraryView: View {
 
     private var footer: some View {
         VStack(spacing: 12) {
-            CrowMarkView(size: 40).foregroundColor(.crowTextSecondary.opacity(0.18))
+            CrowMarkView(size: 40).foregroundColor(.crowTextSecondary.opacity(0.1))
             Text("Add more sources to see more apps")
                 .font(.crowBody(17, relativeTo: .body)).foregroundColor(.crowDim)
                 .multilineTextAlignment(.center)
@@ -652,7 +667,7 @@ private struct CrowLibraryRow: View {
     private var summary: String {
         switch item {
         case .crow(let app): return app.summary
-        case .local: return item.id
+        case .local: return ""
         }
     }
 
@@ -667,23 +682,32 @@ private struct CrowLibraryRow: View {
         item.name
     }
 
+    /// Not installed yet: dimmed so installed apps stand out.
+    private var isAvailable: Bool {
+        if case .crow(let app) = item { return store.status(app) == .notInstalled }
+        return false
+    }
+
     var body: some View {
         HStack(alignment: .center, spacing: 12) {
             icon
             VStack(alignment: .leading, spacing: 4) {
-                Text(item.name).font(.crowBody(17, weight: .semibold, relativeTo: .headline)).foregroundColor(.crowTextPrimary).lineLimit(1)
-                Text(summary).font(.crowBody(15, relativeTo: .subheadline)).foregroundColor(.crowTextSecondary).lineLimit(1)
+                Text(item.name).font(.crowBody(17, weight: .semibold, relativeTo: .headline))
+                    .foregroundColor(isAvailable ? .crowTextSecondary : .crowTextPrimary).lineLimit(1)
+                if !summary.isEmpty {
+                    Text(summary).font(.crowBody(15, relativeTo: .subheadline)).foregroundColor(.crowTextSecondary).lineLimit(1)
+                }
                 HStack(spacing: 8) {
                     if case .crow(let app) = item, let pill = crowStatusPill(app, store) { pill }
                     Text(version).font(.crowMono(13, relativeTo: .footnote)).foregroundColor(.crowDim).lineLimit(1)
                     Spacer(minLength: 0)
-                    if let lc { playtime(lc.appInfo.crowPlaySeconds) }
+                    if let lc, lc.appInfo.crowPlaySeconds > 0 { playtime(lc.appInfo.crowPlaySeconds) }
                 }
             }
             action.frame(width: 44)
         }
         .padding(.horizontal, 12)
-        .frame(height: 96)
+        .frame(minHeight: 96)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(RoundedRectangle(cornerRadius: crowRadius, style: .continuous).fill(Color.crowSurface2))
         .overlay(RoundedRectangle(cornerRadius: crowRadius, style: .continuous).strokeBorder(Color.white.opacity(0.06), lineWidth: 1))
@@ -704,12 +728,10 @@ private struct CrowLibraryRow: View {
     }
 
     private func playtime(_ seconds: Double) -> some View {
-        Text(playtimeText(seconds: seconds))
+        Label(playtimeText(seconds: seconds), systemImage: "clock")
             .font(.crowBody(13, weight: .medium, relativeTo: .footnote))
             .foregroundColor(.crowTextSecondary)
             .lineLimit(1)
-            .frame(width: 116, height: 24)
-            .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Color.crowBG))
     }
 
     @ViewBuilder
@@ -733,14 +755,7 @@ private struct CrowLibraryRow: View {
             }
         } else {
             Button(action: onOpen) {
-                Image(systemName: "play.fill")
-                    .font(.crowBody(13, weight: .semibold, relativeTo: .body))
-                    .foregroundColor(.crowTextPrimary)
-                    .frame(width: 32, height: 32)
-                    .background(Circle().fill(Color.crowBG))
-                    .overlay(Circle().strokeBorder(Color.white.opacity(0.1), lineWidth: 1))
-                    .frame(width: 44, height: 44)
-                    .contentShape(Rectangle())
+                CrowPlayCircle()
             }
             .crowPress()
             // launching replaces this process and would kill a running install
@@ -1883,5 +1898,42 @@ private struct CrowLicensesView: View {
 private struct CrowDismissKeyboardOnScroll: ViewModifier {
     func body(content: Content) -> some View {
         if #available(iOS 16.0, *) { content.scrollDismissesKeyboard(.immediately) } else { content }
+    }
+}
+
+
+/// Same 36pt teal play button on app rows and game rows (44pt hit area).
+private struct CrowPlayCircle: View {
+    var body: some View {
+        Image(systemName: "play.fill")
+            .font(.crowBody(14, weight: .semibold, relativeTo: .body))
+            .foregroundColor(.crowTealText)
+            .frame(width: 36, height: 36)
+            .background(Circle().fill(Color.crowTealText.opacity(0.16)))
+            .frame(width: 44, height: 44)
+            .contentShape(Rectangle())
+    }
+}
+
+/// "Pokemon - Emerald Version (USA) (Rev 1)" -> "Pokemon - Emerald Version"; falls back to the raw name.
+private func crowCleanROMTitle(_ raw: String) -> String {
+    var t = raw
+    while let r = t.range(of: #"\s*[\(\[][^\)\]]*[\)\]]\s*$"#, options: .regularExpression) { t.removeSubrange(r) }
+    if let r = t.range(of: #"^\d{3,4}\s*-\s*"#, options: .regularExpression) { t.removeSubrange(r) }
+    t = t.trimmingCharacters(in: .whitespaces)
+    return t.isEmpty ? raw : t
+}
+
+extension CrowEmuSystem {
+    /// Per-console tile colour.
+    var tileColor: Color {
+        switch self {
+        case .gba: return Color(red: 0.55, green: 0.45, blue: 0.95)
+        case .gb, .gbc: return Color(red: 0.55, green: 0.8, blue: 0.4)
+        case .nes: return Color(red: 0.9, green: 0.35, blue: 0.35)
+        case .snes: return Color(red: 0.6, green: 0.55, blue: 0.85)
+        case .n64: return Color(red: 0.3, green: 0.75, blue: 0.5)
+        case .nds: return Color(red: 0.4, green: 0.7, blue: 0.95)
+        }
     }
 }

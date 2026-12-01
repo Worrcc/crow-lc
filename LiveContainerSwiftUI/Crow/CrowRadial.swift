@@ -114,8 +114,10 @@ struct CrowRadialMenu: View {
                                 .overlay(Circle().strokeBorder(Color.white.opacity(0.12), lineWidth: 1))
                             Text(a.label)
                                 .font(.crowBody(13, weight: .semibold, relativeTo: .caption))
-                                .foregroundColor(.crowTextPrimary)
+                                .foregroundColor(a.tint)
                                 .fixedSize()
+                                .padding(.horizontal, 10).padding(.vertical, 5)
+                                .background(Capsule().fill(Color.black.opacity(0.55)))
                         }
                         // fixed width so the circle (not the label) sits on the arc point: frame centre is 49pt right of it
                         .frame(width: 154, alignment: .leading)

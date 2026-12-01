@@ -35,6 +35,7 @@ struct CrowTabBar: View {
                                     if selected {
                                         Capsule()
                                             .fill(Color(uiColor: .crowTabTint).opacity(0.18))
+                                            .overlay(Capsule().stroke(Color(uiColor: .crowTabTint).opacity(0.35), lineWidth: 1).padding(.horizontal, 6))
                                             .padding(.horizontal, 6)
                                             .matchedGeometryEffect(id: "pill", in: pill)
                                     }
