@@ -55,10 +55,19 @@ struct CrowRadialMenu: View {
     let actions: [CrowRadialAction]
     let dismiss: () -> Void
     @State private var shown = false
+    @State private var closing = false
 
     private let radius: CGFloat = 120
     private let step = 34.0 // degrees between actions
     private let iconSize: CGFloat = 58
+
+    /// Plays the open animation backwards, then removes the overlay.
+    private func close() {
+        guard !closing else { return }
+        closing = true
+        shown = false
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { dismiss() }
+    }
 
     var body: some View {
         GeometryReader { geo in
@@ -79,18 +88,22 @@ struct CrowRadialMenu: View {
                     .mask(RadialGradient(colors: [.white.opacity(0.7), .white.opacity(0.35), .clear],
                                          center: UnitPoint(x: origin.x / geo.size.width, y: origin.y / geo.size.height),
                                          startRadius: 30, endRadius: 600))
+                    .opacity(shown ? 1 : 0)
+                    .animation(.easeOut(duration: 0.25), value: shown)
                 dimmed
                     .fill(Color.black.opacity(0.35), style: FillStyle(eoFill: true))
                     .contentShape(Rectangle())
-                    .onTapGesture { dismiss() }
+                    .opacity(shown ? 1 : 0)
+                    .animation(.easeOut(duration: 0.25), value: shown)
+                    .onTapGesture { close() }
 
                 ForEach(Array(actions.enumerated()), id: \.element.id) { i, a in
                     let angle = (Double(i) - (n - 1) / 2) * step * .pi / 180
                     let end = CGPoint(x: origin.x + CGFloat(cos(angle)) * radius,
                                       y: origin.y + CGFloat(sin(angle)) * radius)
                     Button {
-                        dismiss()
                         a.run()
+                        close()
                     } label: {
                         HStack(spacing: 8) {
                             Image(systemName: a.symbol)
@@ -112,7 +125,7 @@ struct CrowRadialMenu: View {
                     .scaleEffect(shown ? 1 : 0.3)
                     .opacity(shown ? 1 : 0)
                     .position(shown ? CGPoint(x: end.x + 49, y: end.y) : CGPoint(x: origin.x + 49, y: origin.y))
-                    .animation(.spring(response: 0.32, dampingFraction: 0.72).delay(Double(i) * 0.025), value: shown)
+                    .animation(.spring(response: 0.32, dampingFraction: 0.72).delay(Double(shown ? i : actions.count - 1 - i) * 0.025), value: shown)
                 }
             }
         }

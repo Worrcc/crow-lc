@@ -146,6 +146,8 @@ struct CrowLibraryView: View {
     @State private var filter = CrowLibraryFilter.all
     @State private var favorites = CrowFavorites.load()
     @State private var radial: (item: CrowRowItem, frame: CGRect)?
+    @FocusState private var searchFocused: Bool
+    @State private var searchTapped = Date.distantPast
     @State private var shareItem: CrowRowItem?
     @State private var pickingROM = false
     @State private var playingROM: CrowEmuGame?
@@ -182,6 +184,9 @@ struct CrowLibraryView: View {
             }
             .listStyle(.plain)
             .refreshable { await store.refresh() }
+            // tapping anywhere outside the search field (or scrolling) puts the keyboard away
+            .simultaneousGesture(TapGesture().onEnded { if Date().timeIntervalSince(searchTapped) > 0.3 { searchFocused = false } })
+            .modifier(CrowDismissKeyboardOnScroll())
             .background(
                 NavigationLink(destination: CrowDownloadsView(store: store), isActive: $showDownloads) { EmptyView() }
                     .hidden()
@@ -316,6 +321,8 @@ struct CrowLibraryView: View {
                     .foregroundColor(.crowTextPrimary)
                     .autocorrectionDisabled()
                     .textInputAutocapitalization(.never)
+                    .focused($searchFocused)
+                    .submitLabel(.search)
                 if !query.isEmpty {
                     Button { query = "" } label: { Image(systemName: "xmark.circle.fill").foregroundColor(.crowDim) }
                         .crowPress().frame(minHeight: 44).accessibilityLabel("Clear search")
@@ -323,6 +330,8 @@ struct CrowLibraryView: View {
             }
             .padding(.horizontal, 12)
             .frame(minHeight: 44)
+            .contentShape(Rectangle())
+            .onTapGesture { searchTapped = Date(); searchFocused = true } // the list's tap-out must not undo this
             .background(RoundedRectangle(cornerRadius: crowRadius, style: .continuous).fill(Color.crowCard))
             .overlay(RoundedRectangle(cornerRadius: crowRadius, style: .continuous)
                 .strokeBorder(Color.crowCardEdge, lineWidth: 1))
@@ -1868,5 +1877,11 @@ private struct CrowLicensesView: View {
             Text(title).font(.crowBody(17, weight: .semibold, relativeTo: .headline)).foregroundColor(.crowTextPrimary)
             Text(text).font(.crowBody(15, relativeTo: .subheadline)).foregroundColor(.crowText)
         }
+    }
+}
+
+private struct CrowDismissKeyboardOnScroll: ViewModifier {
+    func body(content: Content) -> some View {
+        if #available(iOS 16.0, *) { content.scrollDismissesKeyboard(.immediately) } else { content }
     }
 }
