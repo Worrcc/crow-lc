@@ -7,6 +7,7 @@ struct CrowTabBar: View {
     let showSources: Bool
     @Namespace private var pill
     @State private var keyboardUp = false
+    @ObservedObject private var updates = CrowUpdateChecker.shared
 
     private var tabs: [(LCTabIdentifier, String, String)] {
         var t: [(LCTabIdentifier, String, String)] = [(.crow, "Library", "square.grid.2x2.fill")]
@@ -26,6 +27,12 @@ struct CrowTabBar: View {
                         Button { selection = tab.0 } label: {
                             VStack(spacing: 3) {
                                 Image(systemName: tab.2).font(.system(size: 20))
+                                    .overlay(alignment: .topTrailing) {
+                                        if tab.0 == .settings && updates.showNotice {
+                                            Circle().fill(Color.crowTeal).frame(width: 9, height: 9).offset(x: 5, y: -2)
+                                                .accessibilityLabel("Update available")
+                                        }
+                                    }
                                 Text(tab.1).font(.crowBody(11, weight: .semibold))
                             }
                             .foregroundColor(selected ? Color(uiColor: .crowTabTint) : .crowTextSecondary)
@@ -61,6 +68,7 @@ struct CrowTabBar: View {
             }
         }
         .frame(maxWidth: .infinity)
+        .task { await updates.check() }
         .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)) { _ in keyboardUp = true }
         .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillHideNotification)) { _ in keyboardUp = false }
     }

@@ -1654,6 +1654,7 @@ struct CrowSettingsView: View {
     @AppStorage(CrowDefaults.testAppSizeMBKey) private var testAppSizeMB = CrowDefaults.testAppDefaultSizeMB
     @EnvironmentObject private var sharedModel: SharedModel
     @State private var showLCSettings = false
+    @ObservedObject private var updates = CrowUpdateChecker.shared
 
     private var versionText: String {
         let info = Bundle.main.infoDictionary
@@ -1668,6 +1669,25 @@ struct CrowSettingsView: View {
                 VStack(alignment: .leading, spacing: 12) {
                     // tab root now, so no Done button
                     Text("Settings").font(.crowDisplay(34, relativeTo: .largeTitle)).foregroundColor(.crowTextPrimary)
+                    if updates.showNotice, let latest = updates.latest {
+                        VStack(alignment: .leading, spacing: 10) {
+                            Label("Update available", systemImage: "arrow.down.circle.fill")
+                                .font(.crowBody(17, weight: .semibold, relativeTo: .headline)).foregroundColor(.crowTealText)
+                            Text("\(updates.installed) → \(latest)").font(.crowMono(13, relativeTo: .footnote)).foregroundColor(.crowTextSecondary)
+                            Text("Open SideStore and refresh the Crow source to install it.")
+                                .font(.crowBody(14, relativeTo: .footnote)).foregroundColor(.crowDim)
+                            HStack(spacing: 8) {
+                                if let url = updates.downloadURL {
+                                    Button { UIApplication.shared.open(url) } label: { Label("Download", systemImage: "arrow.down.to.line") }
+                                        .buttonStyle(CrowButton(kind: .outline))
+                                }
+                                Button("Later") { updates.dismiss() }.buttonStyle(CrowButton(kind: .outline))
+                            }
+                        }
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(16)
+                        .crowCard()
+                    }
                         .padding(.bottom, 4)
 
                     CrowEyebrow("Manifest URL")
@@ -1797,6 +1817,12 @@ struct CrowSettingsView: View {
                         VStack(alignment: .leading, spacing: 4) {
                             Text("Crow").font(.crowDisplay(20, weight: .semibold, relativeTo: .title3)).foregroundColor(.crowTextPrimary)
                             Text(versionText).font(.crowMono(13, relativeTo: .footnote)).foregroundColor(.crowTextSecondary)
+                            Button { Task { await updates.check(force: true) } } label: {
+                                Text(updates.checking ? "Checking…" : (updates.hasUpdate ? "Update available" : (updates.latest == nil ? "Check for updates" : "Up to date · check again")))
+                                    .font(.crowBody(14, weight: .semibold, relativeTo: .footnote)).foregroundColor(.crowTealText)
+                                    .frame(minHeight: 44, alignment: .leading)
+                            }
+                            .disabled(updates.checking)
                             Text("Crow is a fork of LiveContainer, licensed AGPL-3.0.")
                                 .font(.crowBody(14, relativeTo: .footnote)).foregroundColor(.crowDim)
                             Text("The built-in Game Boy and GBA player uses mGBA by Jeffrey Pfau and contributors (MPL-2.0).")
