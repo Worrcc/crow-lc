@@ -7,7 +7,7 @@ on:
 jobs:
   build:
     name: Build unsigned Crow.ipa
-    runs-on: macos-26
+    runs-on: macos-15
     concurrency:
       group: release-latest
       cancel-in-progress: false
