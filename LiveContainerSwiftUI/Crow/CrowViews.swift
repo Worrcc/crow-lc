@@ -1688,7 +1688,6 @@ struct CrowSettingsView: View {
                         .padding(16)
                         .crowCard()
                     }
-                        .padding(.bottom, 4)
 
                     CrowEyebrow("Manifest URL")
                     HStack(spacing: 8) {
