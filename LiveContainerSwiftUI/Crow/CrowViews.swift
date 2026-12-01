@@ -184,8 +184,7 @@ struct CrowLibraryView: View {
             }
             .listStyle(.plain)
             .refreshable { await store.refresh() }
-            // tapping anywhere outside the search field (or scrolling) puts the keyboard away
-            .simultaneousGesture(TapGesture().onEnded { if Date().timeIntervalSince(searchTapped) > 0.3 { searchFocused = false } })
+            // scrolling puts the keyboard away (a list-wide tap gesture here swallowed row taps)
             .modifier(CrowDismissKeyboardOnScroll())
             .background(
                 NavigationLink(destination: CrowDownloadsView(store: store), isActive: $showDownloads) { EmptyView() }
