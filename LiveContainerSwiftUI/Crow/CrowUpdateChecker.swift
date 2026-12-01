@@ -11,7 +11,7 @@ final class CrowUpdateChecker: ObservableObject {
     @Published private(set) var latest: String?
     @Published private(set) var downloadURL: URL?
     @Published private(set) var checking = false
-    @Published private var dismissed = UserDefaults.standard.string(forKey: dismissedKey)
+    @Published private var dismissed = UserDefaults.standard.string(forKey: CrowUpdateChecker.dismissedKey)
 
     var installed: String { Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "" }
 
