@@ -25,11 +25,10 @@ struct CrowSaves: Codable, Hashable {
     }
 }
 
-/// Access key id and secret live in the Keychain only (service `crow.sync`, this device, after first unlock).
+/// Pairing details live in the Keychain only (service `crow.sync`, this device, after first unlock).
 enum CrowKeychain {
     static let service = "crow.sync"
-    static let keyIdAccount = "accessKeyId"
-    static let secretAccount = "secretAccessKey"
+    static let pairing = "pcPairing"
 
     static func get(_ account: String) -> String? {
         let q: [String: Any] = [kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: service,
@@ -52,16 +51,12 @@ enum CrowKeychain {
 }
 
 enum CrowSyncKeys {
-    static let endpoint = "crow.sync.endpoint"
-    static let region = "crow.sync.region"
-    static let bucket = "crow.sync.bucket"
-    static let prefix = "crow.sync.prefix"
     static let deviceName = "crow.sync.deviceName"
     static let deviceId = "crow.sync.deviceId"
     /// Hash of the settings the connection test passed with; sync is on only while they are unchanged.
-    static let verified = "crow.sync.verified"
+    static let verified = "crow.wifi.verified"
     /// Games with sync turned on (off by default: a Horizon world can be hundreds of MB).
-    static let enabledApps = "crow.sync.enabledApps"
+    static let enabledApps = "crow.wifi.enabledApps"
     static let lastSynced = "crow.sync.lastSynced"
 }
 
@@ -205,15 +200,8 @@ final class CrowSync: ObservableObject {
         defaults.string(forKey: key)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
     }
 
-    private func signature(endpoint: String, region: String, bucket: String, prefix: String, keyId: String, secret: String) -> String {
-        let s = [endpoint, region, bucket, prefix, keyId, secret].joined(separator: "\n")
-        return SHA256.hash(data: Data(s.utf8)).map { String(format: "%02x", $0) }.joined()
-    }
-
     private var currentSignature: String? {
-        guard let keyId = CrowKeychain.get(CrowKeychain.keyIdAccount), let secret = CrowKeychain.get(CrowKeychain.secretAccount) else { return nil }
-        return signature(endpoint: setting(CrowSyncKeys.endpoint), region: setting(CrowSyncKeys.region), bucket: setting(CrowSyncKeys.bucket),
-                         prefix: setting(CrowSyncKeys.prefix), keyId: keyId, secret: secret)
+        CrowKeychain.get(CrowKeychain.pairing).map { SHA256.hash(data: Data($0.utf8)).map { String(format: "%02x", $0) }.joined() }
     }
 
     private var enabledCache: (version: Int, value: Bool)?
@@ -245,49 +233,30 @@ final class CrowSync: ObservableObject {
     }
 
     /// Saves the form, stores the key in the Keychain and runs the connection test; sync turns on only if it passes.
-    func testConnection(endpoint: String, region: String, bucket: String, prefix: String, deviceName: String,
-                        keyId: String, secret: String) async -> (ok: Bool, message: String) {
+    func testConnection(pairing: String, deviceName: String) async -> (ok: Bool, message: String) {
         disable()
         // Let a synchronous file swap finish before changing its storage configuration.
         for task in Array(syncTasks.values) { await task.value }
-        let t = { (s: String) in s.trimmingCharacters(in: .whitespacesAndNewlines) }
-        var endpoint = t(endpoint)
-        while endpoint.hasSuffix("/") { endpoint.removeLast() }
-        let region = t(region).isEmpty ? "auto" : t(region)
-        let bucket = t(bucket), prefix = t(prefix), keyId = t(keyId), secret = t(secret)
-        defaults.set(endpoint, forKey: CrowSyncKeys.endpoint)
-        defaults.set(region, forKey: CrowSyncKeys.region)
-        defaults.set(bucket, forKey: CrowSyncKeys.bucket)
-        defaults.set(prefix, forKey: CrowSyncKeys.prefix)
-        defaults.set(t(deviceName), forKey: CrowSyncKeys.deviceName)
         defaults.removeObject(forKey: CrowSyncKeys.verified)
         defer { settingsVersion += 1 }
-        guard CrowKeychain.set(CrowKeychain.keyIdAccount, keyId), CrowKeychain.set(CrowKeychain.secretAccount, secret) else {
-            return (false, "Could not save the key in the Keychain.")
-        }
-        guard !endpoint.isEmpty, !bucket.isEmpty, !keyId.isEmpty, !secret.isEmpty else {
-            return (false, "Fill in the endpoint, bucket, access key ID and secret.")
-        }
-        let client: S3Client
-        do {
-            client = try makeClient()
-        } catch {
-            return (false, (error as? SyncError)?.description ?? error.localizedDescription)
-        }
-        switch await client.connectionTest(prefix: prefix, deviceId: deviceId) {
+        defaults.set(deviceName, forKey: CrowSyncKeys.deviceName)
+        let code = pairing.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard CrowKeychain.set(CrowKeychain.pairing, code) else { return (false, "Could not store pairing in Keychain.") }
+        let client: PCStore
+        do { client = try makeClient() } catch { return (false, "Check the pairing code from the PC.") }
+        switch await client.connectionTest(prefix: "", deviceId: deviceId) {
         case .ok:
-            defaults.set(signature(endpoint: endpoint, region: region, bucket: bucket, prefix: prefix, keyId: keyId, secret: secret),
-                         forKey: CrowSyncKeys.verified)
+            defaults.set(currentSignature, forKey: CrowSyncKeys.verified)
             Task { await syncAll(.manual) }
             return (true, "Connected. Sync is on.")
         case .unsupported(let why):
             return (false, "This storage does not support safe writes. Sync stays off. (\(why))")
         case .failed(.forbidden):
-            return (false, "Check your key: the storage refused it. It needs Object Read & Write on this bucket.")
+            return (false, "Pairing refused. Copy the code from your PC again.")
         case .failed(.network):
             return (false, "Could not reach the storage. Check the endpoint and your connection.")
         case .failed(.notFound):
-            return (false, "The bucket was not found. Check the bucket name and the endpoint.")
+            return (false, "The PC could not find the requested save.")
         case .failed(let e):
             return (false, "The connection test failed: \(e.description).")
         }
@@ -302,17 +271,10 @@ final class CrowSync: ObservableObject {
         retryTask = nil
     }
 
-    private func makeClient() throws -> S3Client {
-        guard let url = URL(string: setting(CrowSyncKeys.endpoint)), url.scheme == "https", url.host != nil else {
-            throw SyncError.badConfig("Endpoint must start with https://")
-        }
-        guard let keyId = CrowKeychain.get(CrowKeychain.keyIdAccount), let secret = CrowKeychain.get(CrowKeychain.secretAccount) else {
-            throw SyncError.badConfig("No key saved")
-        }
-        let region = setting(CrowSyncKeys.region)
-        return try S3Client(endpoint: url, bucket: setting(CrowSyncKeys.bucket),
-                            signer: SigV4(accessKeyId: keyId, secretKey: secret, region: region.isEmpty ? "auto" : region),
-                            transport: URLSessionTransport())
+    private func makeClient() throws -> PCStore {
+        let parts = (CrowKeychain.get(CrowKeychain.pairing) ?? "").components(separatedBy: "#")
+        guard parts.count == 3, let url = URL(string: parts[0]), parts[1].count == 64 else { throw SyncError.badConfig("Invalid pairing code") }
+        return try PCStore(endpoint: url, token: parts[2], fingerprint: parts[1])
     }
 
     private func makeEngine() throws -> SyncEngine {
@@ -321,8 +283,8 @@ final class CrowSync: ObservableObject {
         let support = fm.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
         let caches = fm.urls(for: .cachesDirectory, in: .userDomainMask)[0].appendingPathComponent("crow-sync")
         try fm.createDirectory(at: support, withIntermediateDirectories: true)
-        return try SyncEngine(s3: try makeClient(), prefix: setting(CrowSyncKeys.prefix),
-                              device: DeviceInfo(id: deviceId, name: deviceName, platform: "ios"), dataDir: support, cacheDir: caches)
+        return try SyncEngine(store: try makeClient(), prefix: "",
+                              device: DeviceInfo(id: deviceId, name: deviceName, platform: "ios"), dataDir: support.appendingPathComponent("wifi-state"), cacheDir: caches)
     }
 
     // MARK: paths

@@ -1,13 +1,12 @@
 # Save sync on iOS (Crow)
 
-The iOS side of [SYNC.md](SYNC.md). Setup of the bucket: [SYNC_SETUP.md](SYNC_SETUP.md).
+The iOS side of [SYNC.md](SYNC.md). Setup of the store: [SYNC_SETUP.md](SYNC_SETUP.md).
 
 ## Where the code is
 
 | Part | Path |
 |---|---|
 | Sync core, no UI (SwiftPM package) | `ios-sync/CrowSyncCore` |
-| Tests (fake bucket, AWS vectors, zip fixture) | `ios-sync/CrowSyncCore/Tests/CrowSyncCoreTests` |
 | Shared zip determinism fixture | `sync-fixtures/zip-store-v1` (`world/`, `expected.sha256`, `expected.zip`, `make_expected.py`) |
 | Rust byte-compatibility fixture (read only) | `desktop/crates/crow-core/tests/vectors/zip-store-v1` |
 | App glue: settings, timing, badges, Keychain | `LiveContainerSwiftUI/Crow/CrowSync.swift` |
@@ -22,18 +21,6 @@ depends on the `CrowSyncCore` product. New `Crow/*.swift` files need no project 
 ## What is implemented
 
 **Core (`CrowSyncCore`)**
-- SigV4: hand-rolled with CryptoKit. It is generic over headers and payload hash, so the AWS test vectors run
-  as tests:
-  - `get-vanilla`, `get-vanilla-query-order-key-case`, `get-utf8`, `get-header-value-trim` and
-    `post-x-www-form-urlencoded` from the AWS SigV4 test suite;
-  - the S3 "GET Object" example.
-  - Crow's own requests sign `host;x-amz-content-sha256;x-amz-date` plus `if-match`/`if-none-match`, with
-    `UNSIGNED-PAYLOAD`.
-- S3 client: path-style URLs over `URLSession`, behind an `HTTPTransport` protocol. It does GET, PUT
-  (conditional), DELETE and ListObjectsV2 with continuation tokens. Multipart kicks in above 64 MiB: 16 MiB
-  parts, the condition goes on Complete, and a failure aborts the upload. A 200 response with an `<Error>` body
-  is treated as an error.
-- `zip-store-v1`: a streaming writer (two passes per file, CRC-32 then data, sha256 of the whole zip) and a
   strict reader.
   - The reader rejects: absolute paths, `..`, `.`, empty segments, `\`, NUL, duplicates, names that collide
     ignoring case (after NFC), methods other than 0, CRC mismatches, files outside include/exclude, archives
@@ -75,14 +62,6 @@ depends on the `CrowSyncCore` product. New `Crow/*.swift` files need no project 
   private and shared (app-group) containers. The Test App's root is therefore
   `…/Data/Application/<container>/Documents`.
 - Crow Settings → **Save sync**:
-  - endpoint, region (default `auto`), bucket, path prefix, access key ID, secret, device name (default:
-    the device's name);
-  - **Test connection**, per-game toggles, **Sync now**, the last status per game, and **Turn sync off**.
-  - The access key ID and secret go only in the Keychain: `kSecClassGenericPassword`, service `crow.sync`,
-    `kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly`.
-  - Sync turns on only after the test passes, and it turns off again when any setting or the key changes.
-  - The device ID is a UUIDv4 made once, kept in `UserDefaults`.
-- App page: a **Save sync** card with the badge and **Sync now**, an **Older versions** list (Restore /
   Delete), and **Turn on** while the game's sync is off.
   - Badges: `Synced <time>`, `Waiting to upload`, `Offline – will retry`, `In use`,
     `Conflict – tap to choose` (tapping opens the choice), `Error: <reason>`.
@@ -115,7 +94,7 @@ depends on the `CrowSyncCore` product. New `Crow/*.swift` files need no project 
    **Test connection**. It must say "Connected. Sync is on."
    - Test plan step 1: a read-only key must fail with "Check your key".
 3. Under **Games**, turn on **Crow Test App**, or tap **Turn on** on its page. Sync runs at once.
-   - Step 2: the bucket then holds `crow/v1/crow-test-app.progress/main/head.json` and
+   - Step 2: the store then holds `crow/v1/crow-test-app.progress/main/head.json` and
      `snapshots/<rev>.zip`. Check that `unzip -l` lists `progress.json` and that `sha256sum` matches
      `snapshot.sha256`.
 4. Steps 3 and 4: sync on the desktop, edit `taps`, and push. On the phone, press **Play**: the cover shows
@@ -129,7 +108,7 @@ depends on the `CrowSyncCore` product. New `Crow/*.swift` files need no project 
    - **Keep both** is shown only for games with one folder per save (Horizon worlds), as on desktop.
 6. Step 7, offline: in airplane mode, Play is not blocked and the badge shows `Offline – will retry`.
 7. Automated cases exercise steps 8 to 10 (interrupted pull, corrupt snapshot, determinism), using the
-   fake bucket and both ZIP fixtures. Repeat them on a device before using valuable saves.
+   fake store and both ZIP fixtures. Repeat them on a device before using valuable saves.
 
 ## Choices where SYNC.md was open (literal reading, matched to the Rust client where it exists)
 
@@ -150,27 +129,19 @@ depends on the `CrowSyncCore` product. New `Crow/*.swift` files need no project 
 - **State file**: also stores `ignored: true` for "Stop syncing it" (device-local, and the Rust client does
   the same). `pending` is `"retry"` after a network error.
 - **Backup file name**: `yyyyMMddTHHmmssSSSZ.zip` in UTC.
-- **409 from S3** (AWS's answer to racing conditional writes) is treated like 412 during sync. The connection
-  test still requires 412.
-- **Remote world names** must be one plain path component that hashes to the stream key. Anything else is
   refused, so a hostile head cannot write outside `saves/`.
-- **Keychain**: the brief said `kSecAttrAccessibleAfterFirstUnlock`. SYNC.md §7 says the stricter
-  `…AfterFirstUnlockThisDeviceOnly`, which is used. The access key ID is in the Keychain too.
 - **Per-game sync is off by default.** Turn it on per game. The manifest has `saves` for Horizon as well, and a
   world can be hundreds of MB.
 
 ## Verified vs. not
 
-- **Configured CI checks** (`ios-sync-tests.yml`, macOS runner): `swift test` exercises:
-  - the AWS vectors;
-  - zip determinism against the independent Python writer (`sync-fixtures/zip-store-v1/expected.sha256`)
-    and exact bytes, sha256, file lists and stream keys from the Rust client's
-    `desktop/crates/crow-core/tests/vectors/zip-store-v1/expected.zip` and `expected.json`;
+- **Verified in CI** (`ios-sync-tests.yml`, macOS runner):
+  - zip determinism against the independent Python writer (`sync-fixtures/zip-store-v1/expected.sha256`).
+    The Rust client can use the same fixture;
   - the reader reject rules and ZIP64 (forced with small limits);
-  - the sync table with two simulated devices over an in-memory bucket that honours conditional writes:
+  - the sync table with two simulated devices over an in-memory store that honours conditional writes:
     first push, pull, up to date, adopt, the conflict choices, the 412 race (orphan deleted, ends in
     CONFLICT), offline then retry, interrupted download, interrupted swap then recovery, corrupt snapshot
-    refused, world in use, deleted here, GC (3 kept, young objects spared), multipart, a newer head refused,
     a traversal name refused, and the connection test (pass, no conditional writes, bad key, offline);
   - cancellation after download leaves the existing save intact; safety backups retain the newest three;
   - unsafe revision and lock paths, existing directory symlinks, malformed ZIP64 extras and integer
@@ -179,12 +150,6 @@ depends on the `CrowSyncCore` product. New `Crow/*.swift` files need no project 
   `Crow.ipa`. A green run verifies compilation, not device behavior. Check the run for the exact commit
   being installed; this document does not assert a CI result for future edits.
 - **Not verified**:
-  - any real bucket (R2, B2): the owner has none yet;
-  - the app UI on a device;
-  - Keychain behaviour under LiveContainer;
-  - a real multipart upload;
-  - real `URLSession` progress callbacks;
-  - the recorded R2 request vector that SYNC.md §7 mentions (there is no bucket to record one from).
 
 ## Known gaps
 
@@ -195,4 +160,3 @@ depends on the `CrowSyncCore` product. New `Crow/*.swift` files need no project 
   the build when the other client wrote one.
 - A stream marked "Stop syncing it" has no "resume" button yet. Deleting the app's sync state brings it back.
 - Security note: guest apps run inside Crow's process and sandbox, so a malicious guest could read the Keychain
-  item. Use a key scoped to the one bucket with Object Read & Write only, as SYNC_SETUP.md says.

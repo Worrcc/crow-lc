@@ -1,9 +1,8 @@
 import Foundation
 @testable import CrowSyncCore
 
-/// In-memory S3 bucket behind the HTTPTransport seam. Honours If-None-Match: * and If-Match like R2/S3,
-/// supports ListObjectsV2 (with paging) and multipart uploads. Tests drive offline/forbidden/no-conditions modes.
-final class FakeBucket: HTTPTransport {
+/// In-memory PC for sync engine tests.
+final class FakePC: HTTPTransport {
     struct Object {
         var data: Data
         var etag: String
@@ -11,14 +10,12 @@ final class FakeBucket: HTTPTransport {
     }
 
     var objects = [String: Object]()
-    var uploads = [String: [Int: Data]]()
     /// Time stamped on writes (LastModified).
     var now = Date(timeIntervalSince1970: 1_800_000_000)
     var offline = false
     var forbidden = false
     /// Simulates storage that ignores conditional headers (the probe must refuse it).
     var ignoreConditions = false
-    var pageSize = 1000
     var log = [String]()
     /// Awaited before every object PUT / multipart complete is applied (races).
     var beforeWrite: ((String) async throws -> Void)?
@@ -26,22 +23,15 @@ final class FakeBucket: HTTPTransport {
 
     func send(_ request: URLRequest, body: HTTPBody, downloadTo: URL?, progress: ((Int64) -> Void)?) async throws -> HTTPResponse {
         if offline { throw URLError(.notConnectedToInternet) }
-        guard let auth = request.value(forHTTPHeaderField: "Authorization"), auth.hasPrefix("AWS4-HMAC-SHA256 Credential="),
-              request.value(forHTTPHeaderField: "x-amz-content-sha256") == "UNSIGNED-PAYLOAD",
-              request.value(forHTTPHeaderField: "x-amz-date") != nil
-        else { return HTTPResponse(status: 400) }
+        guard request.value(forHTTPHeaderField: "Authorization") == "Bearer secret" else { return HTTPResponse(status: 403) }
         if forbidden { return HTTPResponse(status: 403, body: Data("<Error><Code>AccessDenied</Code></Error>".utf8)) }
 
         let comps = URLComponents(url: request.url!, resolvingAgainstBaseURL: false)!
-        let path = comps.percentEncodedPath.removingPercentEncoding!
-        var parts = path.dropFirst().split(separator: "/", maxSplits: 1, omittingEmptySubsequences: false)
-        guard parts.first == "bucket" else { return HTTPResponse(status: 404) }
-        parts.removeFirst()
-        let key = parts.first.map(String.init) ?? ""
         var query = [String: String]()
         for item in comps.queryItems ?? [] { query[item.name] = item.value ?? "" }
+        let key = query["key"] ?? ""
         let method = request.httpMethod ?? "GET"
-        log.append("\(method) \(key)\(comps.percentEncodedQuery.map { "?" + $0 } ?? "")")
+        log.append("\(method) \(key)")
 
         let data: Data
         switch body {
@@ -62,28 +52,9 @@ final class FakeBucket: HTTPTransport {
                 return HTTPResponse(status: 200, headers: ["etag": o.etag])
             }
             return HTTPResponse(status: 200, headers: ["etag": o.etag], body: o.data)
-        case "PUT" where query["uploadId"] != nil:
-            guard let id = query["uploadId"], uploads[id] != nil, let n = Int(query["partNumber"] ?? "") else { return HTTPResponse(status: 404) }
-            uploads[id]![n] = data
-            return HTTPResponse(status: 200, headers: ["etag": "\"part\(n)\""])
         case "PUT":
             try await beforeWrite?(key)
             return write(key, data, request)
-        case "POST" where query["uploads"] != nil:
-            counter += 1
-            let id = "upload-\(counter)"
-            uploads[id] = [:]
-            return HTTPResponse(status: 200, body: Data("<InitiateMultipartUploadResult><Bucket>bucket</Bucket><Key>\(key)</Key><UploadId>\(id)</UploadId></InitiateMultipartUploadResult>".utf8))
-        case "POST" where query["uploadId"] != nil:
-            guard let id = query["uploadId"], let partsData = uploads[id] else { return HTTPResponse(status: 404) }
-            try await beforeWrite?(key)
-            let joined = partsData.keys.sorted().reduce(into: Data()) { $0 += partsData[$1]! }
-            let r = write(key, joined, request)
-            if r.status == 200 { uploads[id] = nil }
-            return r
-        case "DELETE" where query["uploadId"] != nil:
-            uploads[query["uploadId"]!] = nil
-            return HTTPResponse(status: 204)
         case "DELETE":
             objects[key] = nil
             return HTTPResponse(status: 204)
@@ -115,29 +86,18 @@ final class FakeBucket: HTTPTransport {
         var prefixes = [String]()
         for k in objects.keys.sorted() where k.hasPrefix(prefix) {
             let rest = k.dropFirst(prefix.count)
-            if let d = delimiter, let r = rest.range(of: d) {
+            if let d = delimiter, !d.isEmpty, let r = rest.range(of: d) {
                 let p = prefix + rest[..<r.upperBound]
                 if !prefixes.contains(p) { prefixes.append(p) }
             } else {
                 keys.append(k)
             }
         }
-        let start = Int(q["continuation-token"] ?? "0") ?? 0
-        let page = Array(keys.dropFirst(start).prefix(pageSize))
-        let truncated = start + page.count < keys.count
         let f = ISO8601DateFormatter()
-        f.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-        var xml = "<?xml version=\"1.0\" encoding=\"UTF-8\"?><ListBucketResult xmlns=\"http://s3.amazonaws.com/doc/2006-03-01/\">"
-        xml += "<Name>bucket</Name><Prefix>\(prefix)</Prefix><IsTruncated>\(truncated)</IsTruncated>"
-        if truncated { xml += "<NextContinuationToken>\(start + page.count)</NextContinuationToken>" }
-        for k in page {
-            let o = objects[k]!
-            xml += "<Contents><Key>\(k)</Key><LastModified>\(f.string(from: o.modified))</LastModified><ETag>\(o.etag)</ETag><Size>\(o.data.count)</Size></Contents>"
+        let rows: [[String: Any]] = keys.map { key in
+            let obj = objects[key]!
+            return ["key": key, "size": obj.data.count, "last_modified": f.string(from: obj.modified)]
         }
-        if start == 0 {
-            for p in prefixes { xml += "<CommonPrefixes><Prefix>\(p)</Prefix></CommonPrefixes>" }
-        }
-        xml += "</ListBucketResult>"
-        return HTTPResponse(status: 200, body: Data(xml.utf8))
+        return HTTPResponse(status: 200, body: try! JSONSerialization.data(withJSONObject: [rows, prefixes]))
     }
 }

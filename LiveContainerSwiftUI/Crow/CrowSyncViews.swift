@@ -364,13 +364,8 @@ struct CrowOlderVersionsView: View {
 struct CrowSyncSettingsView: View {
     @ObservedObject private var sync = CrowSync.shared
     @ObservedObject private var store = CrowStore.shared
-    @State private var endpoint = ""
-    @State private var region = ""
-    @State private var bucket = ""
-    @State private var prefix = ""
+    @State private var pairing = ""
     @State private var deviceName = ""
-    @State private var keyId = ""
-    @State private var secret = ""
     @State private var testing = false
     @State private var result: (ok: Bool, message: String)?
     @State private var loaded = false
@@ -388,27 +383,9 @@ struct CrowSyncSettingsView: View {
                 .foregroundColor(.crowDim)
                 .padding(.horizontal, 4)
 
-                CrowSectionHeader(title: "Storage")
-                VStack(alignment: .leading, spacing: 12) {
-                    field("Endpoint", "https://<account>.r2.cloudflarestorage.com", $endpoint, keyboard: .URL)
-                    field("Region", "auto", $region)
-                    field("Bucket", "crow-saves", $bucket)
-                    field("Path prefix (optional)", "worc/", $prefix)
-                }
-                .crowCard()
-
-                CrowSectionHeader(title: "Key").padding(.top, 12)
-                VStack(alignment: .leading, spacing: 12) {
-                    field("Access key ID", "", $keyId)
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text("Secret access key").font(.footnote).foregroundColor(.crowDim)
-                        SecureField("Stored in the Keychain", text: $secret)
-                            .textContentType(.password)
-                            .modifier(CrowFieldStyle())
-                    }
-                }
-                .crowCard()
-
+                CrowSectionHeader(title: "Pair with PC")
+                SecureField("Pairing code from your PC", text: $pairing)
+                    .autocapitalization(.none).disableAutocorrection(true).crowCard()
                 CrowSectionHeader(title: "This device").padding(.top, 12)
                 field("Device name", UIDevice.current.name, $deviceName)
                     .crowCard()
@@ -419,8 +396,7 @@ struct CrowSyncSettingsView: View {
                     testing = true
                     result = nil
                     Task {
-                        result = await sync.testConnection(endpoint: endpoint, region: region, bucket: bucket, prefix: prefix,
-                                                           deviceName: deviceName, keyId: keyId, secret: secret)
+                        result = await sync.testConnection(pairing: pairing, deviceName: deviceName)
                         testing = false
                     }
                 } label: {
@@ -471,13 +447,8 @@ struct CrowSyncSettingsView: View {
         .onAppear {
             guard !loaded else { return }
             loaded = true
-            endpoint = sync.setting(CrowSyncKeys.endpoint)
-            region = sync.setting(CrowSyncKeys.region)
-            bucket = sync.setting(CrowSyncKeys.bucket)
-            prefix = sync.setting(CrowSyncKeys.prefix)
+            pairing = CrowKeychain.get(CrowKeychain.pairing) ?? ""
             deviceName = sync.setting(CrowSyncKeys.deviceName)
-            keyId = CrowKeychain.get(CrowKeychain.keyIdAccount) ?? ""
-            secret = CrowKeychain.get(CrowKeychain.secretAccount) ?? ""
         }
     }
 
