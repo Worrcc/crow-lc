@@ -82,7 +82,7 @@ enum CrowJIT {
             try? await Task.sleep(nanoseconds: 500_000_000)
             if i == 30 && last.isEmpty {
                 let has = FileManager.default.fileExists(atPath: Bundle.main.bundlePath + "/PlugIns/JITHelper.appex")
-                onMessage?(has ? "No reply from the JIT helper after 15 s (it is installed, so it may have crashed or be blocked). Still waiting…"
+                onMessage?(has ? "No reply from the JIT helper after 15 s (it is installed, so it may have crashed, or it cannot write to the app group \(group.path)). Still waiting…"
                                : "JITHelper.appex is not inside the installed app. Reinstall Crow with all app extensions kept.")
             }
             guard let d = try? Data(contentsOf: statusURL),

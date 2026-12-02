@@ -20,8 +20,9 @@ final class JITHelperHandler: UIViewController {
             context.completeRequest(returningItems: nil)
             return
         }
+        let status = Status(path: statusPath)
+        status.write("running", "JIT helper started")
         Self.queue.async {
-            let status = Status(path: statusPath)
             do {
                 try Self.run(info, status)
                 status.write("done", info["op"] as? String == "prepare" ? "Ready" : "JIT enabled")
@@ -69,6 +70,7 @@ final class JITHelperHandler: UIViewController {
             }
         }
 
+        status.write("running", "Starting JIT…")
         let script: StikJIT.Script
         if let b64 = info["script"] as? String, !b64.isEmpty { script = .customBase64(b64) } else { script = .universal }
         try StikJIT.enableJIT(
@@ -87,7 +89,8 @@ final class JITHelperHandler: UIViewController {
         func write(_ state: String, _ message: String) {
             let json: [String: Any] = ["state": state, "message": message, "txm": StikJIT.isTXMPresent.map { $0 as Any } ?? NSNull()]
             guard let data = try? JSONSerialization.data(withJSONObject: json) else { return }
-            try? data.write(to: URL(fileURLWithPath: path), options: .atomic)
+            do { try data.write(to: URL(fileURLWithPath: path), options: .atomic) }
+            catch { NSLog("CrowJITHelper: cannot write status to %@: %@", path, "\(error)") }
         }
     }
 }
