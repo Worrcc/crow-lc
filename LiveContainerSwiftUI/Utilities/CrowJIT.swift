@@ -22,6 +22,16 @@ enum CrowJIT {
         try data.write(to: pairingURL, options: .atomic)
     }
 
+    /// The built-in SideStore keeps its pairing file (ALTPairingFile.mobiledevicepairing) in its data folder.
+    static func importFromSideStore() throws {
+        let root = LCPath.docPath.appendingPathComponent("SideStore")
+        let files = FileManager.default.enumerator(at: root, includingPropertiesForKeys: nil)?.compactMap { $0 as? URL } ?? []
+        guard let found = files.first(where: { $0.pathExtension == "mobiledevicepairing" }) else {
+            throw NSError(domain: "CrowJIT", code: 2, userInfo: [NSLocalizedDescriptionKey: "SideStore has no pairing file yet. Open SideStore, import one there, then try again."])
+        }
+        try importPairing(from: found)
+    }
+
     static var hasPairing: Bool { FileManager.default.fileExists(atPath: pairingURL.path) }
 
     /// get-task-allow is required for the helper to debug us.
@@ -66,9 +76,15 @@ enum CrowJIT {
         item.userInfo = info
         await ext.beginRequest(withInputItems: [item])
 
+        onMessage?("Contacting JIT helper…")
         var last = ""
-        for _ in 0..<240 { // ~2 min
+        for i in 0..<240 { // ~2 min
             try? await Task.sleep(nanoseconds: 500_000_000)
+            if i == 30 && last.isEmpty {
+                let has = FileManager.default.fileExists(atPath: Bundle.main.bundlePath + "/PlugIns/JITHelper.appex")
+                onMessage?(has ? "No reply from the JIT helper after 15 s (it is installed, so it may have crashed or be blocked). Still waiting…"
+                               : "JITHelper.appex is not inside the installed app. Reinstall Crow with all app extensions kept.")
+            }
             guard let d = try? Data(contentsOf: statusURL),
                   let j = try? JSONSerialization.jsonObject(with: d) as? [String: Any],
                   let state = j["state"] as? String else { continue }
@@ -89,6 +105,10 @@ struct CrowJITSettings: View {
 
     var body: some View {
         Group {
+            Button("Get pairing file from SideStore") {
+                do { try CrowJIT.importFromSideStore(); status = "Pairing file imported from SideStore." }
+                catch { status = error.localizedDescription }
+            }
             Button("Import pairing file") { importing = true }
             Button("Prepare (mount developer disk image)") { go("prepare") }.disabled(busy)
             Button("Reset cached disk image") { go("reset") }.disabled(busy)
