@@ -1,50 +1,50 @@
-name: Publish Crow Wi-Fi to SideStore
-on: workflow_dispatch
-permissions:
-  actions: read
-  contents: write
+name: Build Crow
+
+on:
+  push:
+  workflow_dispatch:
+
 jobs:
-  publish:
-    runs-on: ubuntu-latest
-    concurrency: release-latest
+  build:
+    name: Build unsigned Crow.ipa
+    runs-on: macos-26
+    concurrency:
+      group: release-latest
+      cancel-in-progress: false
+    permissions:
+      contents: write
+    env:
+      scheme: LiveContainer
+      archive_path: archive
     steps:
-      - uses: actions/checkout@v6
+      - uses: maxim-lobanov/setup-xcode@v1
         with:
-          ref: main
-      - uses: actions/download-artifact@v4
+          xcode-version: '26.6'
+      - name: Checkout
+        uses: actions/checkout@v6
+        with:
+          submodules: recursive
+      - name: Prepare Dependencies
+        run: sh .github/prepare_dependencies.sh
+      - name: Archive
+        run: |
+          set -o pipefail
+          xcodebuild archive -archivePath "$archive_path" -scheme "$scheme" -project LiveContainer.xcodeproj \
+            -sdk iphoneos -arch arm64 -configuration Release 2>&1 | tee xcodebuild.log | xcpretty \
+            || { grep -E "error:|error [A-Z]|fatal" xcodebuild.log | sort -u | head -60; exit 1; }
+      - name: Create IPA
+        run: |
+          sh .github/build_github.sh
+          unzip -l Crow.ipa | grep -q 'LiveContainer.app/apps.json'
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
         with:
           name: Crow.ipa
-          github-token: ${{ github.token }}
-          run-id: 46123740728
-          path: artifact
-      - name: Verify IPA and prepare SideStore source
-        run: |
-          python3 - <<'PY'
-          import datetime, json, pathlib, plistlib, zipfile
-          ipa = pathlib.Path("artifact/Crow.ipa")
-          source = pathlib.Path("source.json")
-          feed = json.loads(source.read_text())
-          with zipfile.ZipFile(ipa) as archive:
-              info = plistlib.loads(archive.read("Payload/LiveContainer.app/Info.plist"))
-          app = next(app for app in feed["apps"] if app["bundleIdentifier"] == info["CFBundleIdentifier"])
-          version = info["CFBundleShortVersionString"]
-          def components(value):
-              return tuple(map(int, value.split(".")))
-          assert version == "3.8.14.43"
-          assert components(version) > max(components(entry["version"]) for entry in app["versions"])
-          app["versions"].insert(0, {
-              "version": version,
-              "date": datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
-              "size": ipa.stat().st_size,
-              "minOSVersion": app["versions"][0]["minOSVersion"],
-              "downloadURL": "https://github.com/Worrcc/crow-lc/releases/download/crow-wifi-3.8.14.43/Crow.ipa",
-              "localizedDescription": "Pair Crow with a Linux PC to sync saves over Wi-Fi."
-          })
-          source.write_text(json.dumps(feed, indent=2, ensure_ascii=False) + "\n")
-          PY
-      - name: Publish tested IPA and update source
+          path: Crow.ipa
+      - name: Publish rolling release
+        if: github.ref == 'refs/heads/main'
         env:
-          GH_TOKEN: ${{ github.token }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           # keep the existing release (and its asset URL) alive: upload over it instead of deleting first; retry the flaky 403
           ok=0
@@ -78,6 +78,6 @@ jobs:
           git config user.name github-actions
           git config user.email github-actions@users.noreply.github.com
           git add source.json
-          git commit -m "Offer Crow Wi-Fi update in SideStore [skip ci]"
+          git commit -m "Update source to $(cat version.txt) [skip ci]"
           git pull --rebase origin main
           git push origin HEAD:main
