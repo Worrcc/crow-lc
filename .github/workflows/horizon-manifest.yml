@@ -1,0 +1,103 @@
+name: Horizon manifest
+
+on:
+  schedule:
+    - cron: '*/30 * * * *'
+  workflow_dispatch:
+  repository_dispatch:
+    types: [horizon-release]
+
+permissions:
+  contents: write
+
+concurrency:
+  group: horizon-manifest
+  cancel-in-progress: false
+
+env:
+  # Only builds from this branch are offered; change it to follow another branch. Empty string = any branch.
+  HORIZON_BRANCH: claude/minecraft-ios-port-w46z3k
+
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Update Horizon manifest
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          python3 - <<'PY'
+          import json
+          import os
+          import re
+          import subprocess
+
+          releases = subprocess.check_output(
+              ["gh", "api", "repos/Worrcc/Horizon-iOS-worc/releases", "--paginate", "--jq", ".[]"],
+              text=True,
+          )
+          branch_filter = os.environ["HORIZON_BRANCH"]
+          latest = None
+          for line in releases.splitlines():
+              release = json.loads(line)
+              match = re.fullmatch(r"ios-(\d+)", release.get("tag_name", ""))
+              if not match or release.get("draft"):
+                  continue
+              title = release.get("name") or ""
+              title_match = re.fullmatch(r"Horizon iOS (\S+) \((.+)\)", title)
+              if not title_match:
+                  continue
+              version, branch = title_match.groups()
+              if branch_filter and branch != branch_filter:
+                  continue
+              asset = next((a for a in release.get("assets", []) if a.get("name") == "Horizon.ipa"), None)
+              if asset and (latest is None or int(match.group(1)) > latest[0]):
+                  latest = (int(match.group(1)), version, branch, asset)
+
+          if latest is None:
+              print("No matching Horizon release found.")
+              raise SystemExit(0)
+
+          build, version, branch, asset = latest
+          with open("apps.json", encoding="utf-8") as f:
+              data = json.load(f)
+          entry = next((app for app in data["apps"] if app.get("id") == "minecraft-horizon"), None)
+          if entry is None:
+              raise SystemExit('apps.json has no entry with id "minecraft-horizon"')
+          if build <= entry["build"]:
+              print(f"Horizon manifest is current at build {entry['build']}.")
+              raise SystemExit(0)
+
+          entry.update({
+              "version": version or f"0.2.0.{build}",
+              "build": build,
+              "ipa": asset["browser_download_url"],
+              "size": asset["size"],
+              "changelog": f"Build {build} ({branch}).",
+              "icon": f"https://raw.githubusercontent.com/Worrcc/Horizon-iOS-worc/ios-{build}/ios/App/Icons/AppIcon-1024.png",
+          })
+          with open("apps.json", "w", encoding="utf-8") as f:
+              json.dump(data, f, indent=2, ensure_ascii=False)
+              f.write("\n")
+          print(f"Updated Horizon manifest to {version} (build {build}, {branch}).")
+          PY
+      - name: Commit and push manifest
+        run: |
+          if ! git diff --quiet -- apps.json; then
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            version=$(python3 -c 'import json; print(next(a["version"] for a in json.load(open("apps.json"))["apps"] if a.get("id") == "minecraft-horizon"))')
+            git add apps.json
+            git commit -m "Horizon: manifest to $version [skip ci]"
+            git pull --rebase origin main
+            for attempt in 1 2 3; do
+              if git push origin HEAD:main; then
+                exit 0
+              fi
+              sleep "$((attempt * 2))"
+              git pull --rebase origin main
+            done
+            exit 1
+          fi
