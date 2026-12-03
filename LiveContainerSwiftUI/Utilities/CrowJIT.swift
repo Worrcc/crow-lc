@@ -74,15 +74,21 @@ enum CrowJIT {
         if let script, !script.isEmpty { info["script"] = script }
         let item = NSExtensionItem()
         item.userInfo = info
-        await ext.beginRequest(withInputItems: [item])
+        final class Box: @unchecked Sendable { var problem: String? }
+        let box = Box()
+        ext.setRequestCancellationBlock { _, e in box.problem = "iOS cancelled the JIT helper request: \(e)" }
+        ext.setRequestInterruptionBlock { _ in box.problem = "The JIT helper process quit or crashed." }
+        let uuid = await ext.beginRequest(withInputItems: [item])
+        let helperPid = ext.pid(forRequestIdentifier: uuid)
 
-        onMessage?("Contacting JIT helper…")
+        onMessage?("Contacting JIT helper (process \(helperPid))…")
         var last = ""
         for i in 0..<240 { // ~2 min
             try? await Task.sleep(nanoseconds: 500_000_000)
-            if i == 30 && last.isEmpty {
+            if let p = box.problem, last != p { last = p; onMessage?(p) }
+            if i == 30 && (last.isEmpty || box.problem != nil) {
                 let has = FileManager.default.fileExists(atPath: Bundle.main.bundlePath + "/PlugIns/JITHelper.appex")
-                onMessage?(has ? "No reply from the JIT helper after 15 s (it is installed, so it may have crashed, or it cannot write to the app group \(group.path)). Still waiting…"
+                onMessage?(has ? "No reply from the JIT helper after 15 s (helper pid \(helperPid), \(box.problem ?? "no crash or cancel reported, so it probably cannot write to the app group \(group.path)")). Still waiting…"
                                : "JITHelper.appex is not inside the installed app. Reinstall Crow with all app extensions kept.")
             }
             guard let d = try? Data(contentsOf: statusURL),
