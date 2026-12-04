@@ -1,9 +1,9 @@
-# Crow design: how the launcher hooks into LiveContainer
+# Crow design: how the launcher hooks into the Crow runtime
 
-Crow is this LiveContainer fork with one extra tab, **Library**, that installs, updates and launches the
+Crow is a LiveContainer fork with one extra tab, **Library**, that installs, updates and launches the
 apps listed in a JSON manifest. Crow is LC's own host UI, not a guest app. So none of the guest-side limits in
 the old standalone Crow apply: no URL-scheme round trip through iOS, no clipboard, no "Please restart
-LiveContainer to install apps" guard. That guard lives in `TweakLoader/UIKit+GuestHooks.m` and only fires
+Crow to install apps" guard. That guard lives in `TweakLoader/UIKit+GuestHooks.m` and only fires
 when a *guest* opens `livecontainer://install`, so it stays unchanged.
 
 All line numbers refer to upstream commit `f7965ef`.
@@ -15,7 +15,7 @@ All line numbers refer to upstream commit `f7965ef`.
 | Install IPA (file or URL) | `LCAppListView.installFromUrl(urlStr:)` (L835) calls `installIpaFile(_:)` (L590) | `installIpaFile` unzips, picks the folder `<bundleID>.app`, asks "replace / install as new" if the bundle id exists (L659-685), moves, signs with ZSign (`patchExecAndSignIfNeed`), copies settings from the replaced app, and appends a new `LCAppModel` to `sharedModel.apps`. |
 | Entry point into the above | `LCAppListView.handleURL(url:)` (L1164), driven by `sharedModel.deepLink` in `.onAppear` / `.onChange(of: deepLink)` (L399-415), guarded by `selectedTab == .apps` | This is what `LCTabView.dispatchURL` uses for `livecontainer://` URLs. A `file://` deep link goes straight to `installFromUrl`. |
 | Download with progress/cancel | `DownloadHelper` (`Views/AppList/LCDownloadView.swift`), created once in `LCTabView` and passed down as an `EnvironmentObject`; its progress/cancel overlay (`downloadAlert`) covers the whole tab view | |
-| Installed apps | `DataManager.shared.model.apps` and `.hiddenApps` (`[LCAppModel]`), loaded at startup in `LiveContainerSwiftUIApp.swift` (L68). `appInfo.bundleIdentifier()`, `appInfo.relativeBundlePath` (folder name), `appInfo.bundlePath()`, `appInfo.installationDate` | `appInfo.version()` returns `CFBundleShortVersionString` first, so Crow reads `CFBundleVersion` from `bundlePath()/Info.plist` itself. |
+| Installed apps | `DataManager.shared.model.apps` and `.hiddenApps` (`[LCAppModel]`), loaded at startup in `CrowSwiftUIApp.swift` (L68). `appInfo.bundleIdentifier()`, `appInfo.relativeBundlePath` (folder name), `appInfo.bundlePath()`, `appInfo.installationDate` | `appInfo.version()` returns `CFBundleShortVersionString` first, so Crow reads `CFBundleVersion` from `bundlePath()/Info.plist` itself. |
 | Launch | `handleURL` for `livecontainer-launch?bundle-name=<relativeBundlePath>` calls `launchAppWithBundleId` (L985), which calls `LCAppModel.runApp(...)` | Handles locked/hidden apps (Face ID), JIT, multitask and the container-in-use check. Crow does **not** call `runApp` itself: `app.delegate` is only set in `LCAppListView.onAppear`, so a direct call before the Apps tab has been shown would silently skip the JIT and multitask prompts. |
 
 LC's own Sources tab works the same way: it switches `selectedTab` to `.apps` and posts an install request
@@ -72,5 +72,5 @@ the display name changes to "Crow". `livecontainer` must stay the first `CFBundl
 `LCUtils.appUrlScheme` reads index 0 and anything else marks the app as a secondary LC. `crow://` is a second
 entry and is handled like `livecontainer://`.
 
-Consequence: sideloading Crow with the same SideStore account replaces an existing stock LiveContainer install
+Consequence: sideloading Crow with the same SideStore account replaces an existing stock Crow install
 and keeps its data and apps.

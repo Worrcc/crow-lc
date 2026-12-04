@@ -444,7 +444,7 @@ final class ShareExtensionViewModel: ObservableObject {
         return ext == "ipa" || ext == "tipa"
     }
 
-    func installSharedFileInLiveContainer(context: NSExtensionContext?) async {
+    func installSharedFileInCrow(context: NSExtensionContext?) async {
         if isLaunching {
             return
         }

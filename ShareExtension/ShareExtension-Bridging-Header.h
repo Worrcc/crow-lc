@@ -1,3 +1,3 @@
 #import "LCShareExtensionLauncher.h"
-#import "../LiveContainer/LCSharedUtils.h"
-#import "../LiveContainer/Localization.h"
+#import "../Crow/LCSharedUtils.h"
+#import "../Crow/Localization.h"

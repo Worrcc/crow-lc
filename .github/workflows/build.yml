@@ -14,7 +14,7 @@ jobs:
     permissions:
       contents: write
     env:
-      scheme: LiveContainer
+      scheme: Crow
       archive_path: archive
     steps:
       - uses: maxim-lobanov/setup-xcode@v1
@@ -29,12 +29,12 @@ jobs:
       - name: Archive
         run: |
           set -o pipefail
-          xcodebuild archive -archivePath "$archive_path" -scheme "$scheme" -project LiveContainer.xcodeproj \
+          xcodebuild archive -archivePath "$archive_path" -scheme "$scheme" -project Crow.xcodeproj \
             -sdk iphoneos -arch arm64 -configuration Release | xcpretty
       - name: Create IPA
         run: |
           sh .github/build_github.sh
-          unzip -l Crow.ipa | grep -q 'LiveContainer.app/apps.json'
+          unzip -l Crow.ipa | grep -q 'Crow.app/apps.json'
       - name: Upload artifact
         uses: actions/upload-artifact@v4
         with:

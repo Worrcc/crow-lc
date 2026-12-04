@@ -25,11 +25,11 @@ https://raw.githubusercontent.com/Worrcc/crow-lc/main/source.json
 ## 4. See and install Crow Test App
 
 1. Open **Crow**. Pull down to refresh. **Crow Test App** appears in the store list (it comes from `apps.json` in this repo).
-2. Open it and tap **Install**. A download bar shows, then it changes to **Authenticating...** while LiveContainer unpacks and signs the IPA. Wait for it to finish.
+2. Open it and tap **Install**. A download bar shows, then it changes to **Authenticating...** while Crow unpacks and signs the IPA. Wait for it to finish.
 3. Tap **Play**. You see a navy (#1b2838) screen with `v1.0.0`, `build 1`, "Launched 1 times" and a **Taps** button.
 4. Tap the button a few times, then close the app and play again: launches goes to 2, taps stay.
 
-The app writes `Documents/progress.json` (`{launches, taps, updated}`) inside its LiveContainer data container.
+The app writes `Documents/progress.json` (`{launches, taps, updated}`) inside its Crow data container.
 
 ## 5. Test an update
 
@@ -43,20 +43,20 @@ gh workflow run testapp.yml -R Worrcc/crow-lc -f version=1.0.1 -f build=2
 
 Then in Crow: pull to refresh -> **Update** appears on Crow Test App -> tap it (same download / Authenticating steps) -> Play. The screen should now say `v1.0.1`, `build 2`.
 
-**Did progress survive?** Expected: yes. Crow installs by replacing the existing app in LiveContainer (it always picks the "replace" option), and LiveContainer keeps data containers separate from the app bundle, so `progress.json` should remain: launches increments from where it was, taps unchanged. Verify by comparing the numbers before and after the update. **Not verified on a device by the author**; if the counters reset, that is a real finding to report.
+**Did progress survive?** Expected: yes. Crow installs by replacing the existing app in Crow (it always picks the "replace" option), and Crow keeps data containers separate from the app bundle, so `progress.json` should remain: launches increments from where it was, taps unchanged. Verify by comparing the numbers before and after the update. **Not verified on a device by the author**; if the counters reset, that is a real finding to report.
 
 ## 6. Troubleshooting
 
 | Problem | Cause / fix |
 |---|---|
 | Crow stops opening after ~7 days | Free-account certs last 7 days. Open SideStore with LocalDevVPN on and refresh (SideStore can also auto-refresh in the background). |
-| "Maximum of 3 active apps" | Free Apple IDs allow 3 sideloaded apps. LiveContainer sidesteps this: apps installed through Crow live inside Crow/LiveContainer, so only Crow (and SideStore) count. |
+| "Maximum of 3 active apps" | Free Apple IDs allow 3 sideloaded apps. Crow sidesteps this: apps installed through Crow live inside Crow/LiveContainer, so only Crow (and SideStore) count. |
 | SideStore install/refresh fails | LocalDevVPN is off, or the pairing file is missing/stale. Turn the VPN on, re-import the pairing file. |
 | Crow install fails or hangs on "Authenticating" | Check the VPN and wifi; retry. Crow gives up waiting after about 3 minutes. |
 | Store list does not show the app / no Update | Pull to refresh; wait a minute after the workflow finishes for the raw GitHub cache; confirm `version`/`build` in the apps.json entry is higher than what is installed. |
 | "installed, but its bundle id is not ..." | `bundleID` in apps.json must match the IPA's bundle id: `com.worrcc.crowtest`. |
 | Download fails (404) | The release `testapp` is recreated on every workflow run; if a run failed midway the asset can be missing. Re-run the workflow. |
-| Uninstall | Test app: long-press it in Crow's/LiveContainer's app list -> remove (this also deletes its data). Crow: delete it from SideStore's My Apps or the home screen. |
+| Uninstall | Test app: long-press it in the Crow app list -> remove (this also deletes its data). Crow: delete it from SideStore's My Apps or the home screen. |
 
 ## Not verified
 

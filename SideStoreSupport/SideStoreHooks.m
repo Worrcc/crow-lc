@@ -1,11 +1,11 @@
 //
 //  SideStoreHooks.m
-//  LiveContainer
+//  Crow
 //
 //  Created by s s on 2026/8/6.
 //
-#include "../LiveContainer/utils.h"
-#include "../LiveContainer/LCSharedUtils.h"
+#include "../Crow/utils.h"
+#include "../Crow/LCSharedUtils.h"
 #include "XPCServer.h"
 #import <sys/sysctl.h>
 @import UserNotifications;

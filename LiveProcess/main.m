@@ -8,12 +8,12 @@
 #import <dlfcn.h>
 #import <UIKit/UIKit.h>
 #import <mach-o/dyld.h>
-#import "../LiveContainer/utils.h"
-#import "../LiveContainer/Tweaks/Tweaks.h"
+#import "../Crow/utils.h"
+#import "../Crow/Tweaks/Tweaks.h"
 #import "../SideStoreSupport/XPCServer.h"
-#import "../LiveContainer/LivePlugInSupport/PrivateXPC.h"
-#import "../LiveContainer/LivePlugInSupport/LivePlugInServer.h"
-#import "../LiveContainer/LCSharedUtils.h"
+#import "../Crow/LivePlugInSupport/PrivateXPC.h"
+#import "../Crow/LivePlugInSupport/LivePlugInServer.h"
+#import "../Crow/LCSharedUtils.h"
 
 @interface LiveProcessHandler : NSObject<NSExtensionRequestHandling>
 @end
@@ -31,12 +31,12 @@ static NSDictionary *retrievedAppInfo;
 - (void)beginRequestWithExtensionContext:(NSExtensionContext *)context {
     extensionContext = context;
     retrievedAppInfo = [context.inputItems.firstObject userInfo];
-    // Return control to LiveContainerMain
+    // Return control to CrowMain
     CFRunLoopStop(CFRunLoopGetMain());
 }
 @end
 
-extern int LiveContainerMain(int argc, char *argv[]);
+extern int CrowMain(int argc, char *argv[]);
 static char **_envp, **_apple = NULL;
 int LiveProcessMain(int argc, char *argv[]) {
     // Let NSExtensionContext initialize, once it's done it will call CFRunLoopStop
@@ -58,7 +58,7 @@ int LiveProcessMain(int argc, char *argv[]) {
     }
     
     NSLog(@"Retrieved app info: %@", appInfo);
-    // Set LiveContainer's home path
+    // Set Crow's home path
     setenv("LP_HOME_PATH", getenv("HOME"), 1);
     const char *overrideHomePath = [appInfo[@"lcHomePath"] fileSystemRepresentation];
     if(overrideHomePath) setenv("LC_HOME_PATH", overrideHomePath, 1);
@@ -100,7 +100,7 @@ int LiveProcessMain(int argc, char *argv[]) {
     }
 
     
-    return LiveContainerMain(argc, argv);
+    return CrowMain(argc, argv);
 }
 
 // this is our fake UIApplicationMain called from _xpc_objc_uimain (xpc_main)

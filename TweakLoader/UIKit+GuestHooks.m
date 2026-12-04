@@ -1,7 +1,7 @@
 @import UIKit;
 #import "LCSharedUtils.h"
 #import "UIKitPrivate.h"
-#import "../LiveContainer/utils.h"
+#import "../Crow/utils.h"
 #import <LocalAuthentication/LocalAuthentication.h>
 #import "Localization.h"
 
@@ -300,7 +300,7 @@ void authenticateUser(void (^completion)(BOOL success, NSError *error)) {
     }
 }
 
-void handleLiveContainerLaunch(NSString* bundleName, NSString* containerFolderName, NSURL* url) {
+void handleCrowLaunch(NSString* bundleName, NSString* containerFolderName, NSURL* url) {
     // check if there are other LCs is running this app
         NSString* runningLC = [NSClassFromString(@"LCSharedUtils") getContainerUsingLCSchemeWithFolderName:containerFolderName];
         // the app is running in an lc, that lc is not me, also is not my avatar
@@ -482,7 +482,7 @@ static LCControlAppURLHandling LCHandleControlAppURL(NSURL *url, NSString** modi
                 LCShowSwitchAppConfirmation(url, @"SideStore", NO);
                 return LCControlAppURLHandlingStop;
             }
-            handleLiveContainerLaunch(bundleName, containerFolderName, url);
+            handleCrowLaunch(bundleName, containerFolderName, url);
         }
         
         return LCControlAppURLHandlingStop;
@@ -519,7 +519,7 @@ static LCControlAppURLHandling LCHandleControlAppURL(NSURL *url, NSString** modi
 }
 
 // Handler for AppDelegate
-@implementation UIApplication(LiveContainerHook)
+@implementation UIApplication(CrowHook)
 - (void)hook__applicationOpenURLAction:(id)action payload:(NSDictionary *)payload origin:(id)origin {
     NSURL *url = [NSURL URLWithString:payload[UIApplicationLaunchOptionsURLKey]];
     NSString* replacementURLString = nil;
@@ -664,7 +664,7 @@ static LCControlAppURLHandling LCHandleControlAppURL(NSURL *url, NSString** modi
 @end
 
 // Handler for SceneDelegate
-@implementation UIScene(LiveContainerHook)
+@implementation UIScene(CrowHook)
 - (void)hook_scene:(id)scene didReceiveActions:(NSSet *)actions fromTransitionContext:(id)context {
     UIOpenURLAction *urlAction = nil;
     for (id obj in actions.allObjects) {
@@ -714,7 +714,7 @@ static LCControlAppURLHandling LCHandleControlAppURL(NSURL *url, NSString** modi
 }
 @end
 
-@implementation FBSSceneParameters(LiveContainerHook)
+@implementation FBSSceneParameters(CrowHook)
 - (instancetype)hook_initWithXPCDictionary:(NSDictionary*)dict {
 
     FBSSceneParameters* ans = [self hook_initWithXPCDictionary:dict];
@@ -730,7 +730,7 @@ static LCControlAppURLHandling LCHandleControlAppURL(NSURL *url, NSString** modi
 
 
 
-@implementation UIViewController(LiveContainerHook)
+@implementation UIViewController(CrowHook)
 
 - (UIInterfaceOrientationMask)hook___supportedInterfaceOrientations {
     if(LCOrientationLock == UIInterfaceOrientationLandscapeRight) {

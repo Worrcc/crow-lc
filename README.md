@@ -2,40 +2,40 @@
 
 Crow is a Steam-style launcher, installer and updater for your own sideloaded iOS apps. It is also the
 container that runs them. Crow is a fork of [LiveContainer](https://github.com/LiveContainer/LiveContainer)
-(forked at upstream commit `f7965ef`). LiveContainer's runtime is unchanged: guest loading, ZSign signing, path
+(forked at upstream commit `f7965ef`). Crow's runtime is unchanged: guest loading, ZSign signing, path
 and bundle redirection, multitasking, JIT. On top of it, Crow adds a **Library** tab that reads a JSON manifest
 (`apps.json`) and installs, updates and plays the apps listed there.
 
-Sideload `Crow.ipa` once with SideStore. You don't need stock LiveContainer as well.
+Sideload `Crow.ipa` once with SideStore. You don't need stock Crow as well.
 
 - Download: <https://github.com/Worrcc/crow-lc/releases/download/latest/Crow.ipa>. This is an unsigned
   rolling build: CI rebuilds it from `main`, and SideStore signs it.
 - Source: <https://github.com/Worrcc/crow-lc>
-- How Crow hooks into LiveContainer: [docs/CROW_DESIGN.md](docs/CROW_DESIGN.md)
+- How Crow hooks into upstream LiveContainer's runtime: [docs/CROW_DESIGN.md](docs/CROW_DESIGN.md)
 
 ## Install
 
 1. Install SideStore on the device.
 2. In SideStore, tap **+** and pick `Crow.ipa`. Choose **Keep App Extensions** if you want multitasking.
-3. Open Crow. The **Library** tab is first. LiveContainer's own **Sources / Apps / Tweaks / Settings** tabs are
-   still there and work as in LiveContainer.
+3. Open Crow. The **Library** tab is first. Crow's own **Sources / Apps / Tweaks / Settings** tabs are
+   still there and work as in Crow.
 
-Crow keeps LiveContainer's bundle id (`com.kdt.livecontainer`), because keychain groups, the SideStore app group
+Crow keeps the upstream bundle id (`com.kdt.livecontainer`), because keychain groups, the SideStore app group
 and SideStore's refresh scheme depend on it. As a result, installing Crow from the same SideStore account
-**replaces an existing stock LiveContainer**. LiveContainer's apps and data stay in place and show up in Crow.
+**replaces an existing stock Crow**. Crow's apps and data stay in place and show up in Crow.
 
 ## Using it
 
 - **Library** has three sections: **Updates**, **Installed** and **Available**. Pull down to reload the
   manifest. The gear button opens Crow settings, where you set the manifest URL.
 - **Install**: Crow downloads the IPA, showing progress with a Cancel button. It then passes the file to
-  LiveContainer's own installer, so you see LiveContainer's install progress, signing and any error in the
+  Crow's own installer, so you see Crow's install progress, signing and any error in the
   **Apps** tab.
 - **Update**: same as Install, but it replaces the installed app without asking. The app's containers and
   settings are kept.
-- **Play**: starts the app through LiveContainer's normal launch path, including Face ID for locked apps, JIT
+- **Play**: starts the app through Crow's normal launch path, including Face ID for locked apps, JIT
   and multitask settings.
-- Installed state comes from LiveContainer's own app list, matched by `bundleID`. The installed build is the
+- Installed state comes from Crow's own app list, matched by `bundleID`. The installed build is the
   app's `CFBundleVersion` when that is an integer. Otherwise Crow uses the build it recorded when it installed
   the app.
 
@@ -83,26 +83,26 @@ next time it reloads. GitHub's raw CDN can serve an old copy for a few minutes.
 ## Known limits
 
 - Not yet tested on a device. CI only proves that it compiles and packages.
-- Install and Play switch to the **Apps** tab, because that is where LiveContainer's installer and launcher run
+- Install and Play switch to the **Apps** tab, because that is where Crow's installer and launcher run
   and show their prompts. Tap **Library** to go back.
 - An app whose `CFBundleVersion` is not an integer, and that Crow did not install, shows as "Update" until Crow
   installs it once.
-- Apps that don't run in LiveContainer don't run in Crow either. See LiveContainer's compatibility list below.
-- A secondary LiveContainer ("multiple LiveContainers") refuses installs, as upstream does.
-- If LiveContainer is already installing something, it ignores Crow's request. Wait for that install to finish,
+- Apps that don't run in Crow's runtime don't run in Crow either. See Crow's compatibility list below.
+- A secondary Crow ("multiple Crows") refuses installs, as upstream does.
+- If Crow is already installing something, it ignores Crow's request. Wait for that install to finish,
   then tap Install or Update again.
 
 ## Building
 
 Push to `main` or run the **Build Crow** workflow (`.github/workflows/build.yml`). It archives on a macOS
-runner, packages `Payload/LiveContainer.app` with `apps.json` into `Crow.ipa`, and replaces the `latest`
+runner, packages `Payload/Crow.app` with `apps.json` into `Crow.ipa`, and replaces the `latest`
 release.
 
 ## License and attribution
 
 Crow is a fork of LiveContainer by the LiveContainer contributors and is licensed under the
 [GNU Affero General Public License v3.0](LICENSE), like upstream. The full source of this fork is at
-<https://github.com/Worrcc/crow-lc>. Crow's own code is in `LiveContainerSwiftUI/Crow/`.
+<https://github.com/Worrcc/crow-lc>. Crow's own code is in `CrowSwiftUI/Crow/`.
 
 ---
 
@@ -120,14 +120,14 @@ The rest of this file is upstream LiveContainer's README. It still describes the
 # Features & Guides
 
 ### Installing Apps
-- Open LiveContainer, tap the plus icon in the upper right hand corner and select IPA files to install.
+- Open Crow, tap the plus icon in the upper right hand corner and select IPA files to install.
 - Choose the app you want to open in the next launch.
 - You can long-press the app to manage it.
 
 ### [Add Apps to Home Screen](https://livecontainer.github.io/docs/guides/add-to-home-screen)
 
-### [Multiple LiveContainers](https://livecontainer.github.io/docs/guides/multiple-livecontainers)
-Using multiple LiveContainers allows you to run multiples different apps simultaneously, with *almost* seamless data transfer between the LiveContainers.
+### [Multiple Crows](https://livecontainer.github.io/docs/guides/multiple-livecontainers)
+Using multiple Crows allows you to run multiples different apps simultaneously, with *almost* seamless data transfer between the Crows.
 
 ### [Multitasking](https://livecontainer.github.io/docs/guides/multitask)
 You can now launch multiple apps simultaneously in in-app virtual windows. These windows can be resized, scaled, and even displayed using the native Picture-in-Picture (PiP) feature. On iPads, apps can run in native window mode, displaying each app in a separate system window. And if you wish, you can choose to run apps in multitasking mode by default in settings.
@@ -144,14 +144,14 @@ To use multitasking, hold its banner and tap **"Multitask"**. You can also make 
 ### [Hiding Apps](https://livecontainer.github.io/docs/guides/lock-app)
 
 ### Fix File Picker & Local Notification
-Some apps may experience issues with their file pickers or not be able to apply for notification permission in LiveContainer. To resolve this, enable "Fix File Picker" & "Fix Local Notifications" accordingly in the app-specific settings.
+Some apps may experience issues with their file pickers or not be able to apply for notification permission in Crow. To resolve this, enable "Fix File Picker" & "Fix Local Notifications" accordingly in the app-specific settings.
 
 ### "Open In App" Support
-- You can simply share a URL or a file to app simply by using iOS's native share sheet. In share sheet, select LiveContainer, and LiveContainer will ask you which app you'd like to open that URL/file in.
-- What's more, you also can tap the link icon in the top-right corner of the "Apps" tab and input the URL. LiveContainer will detect the appropriate app and ask if you want to launch it.
+- You can simply share a URL or a file to app simply by using iOS's native share sheet. In share sheet, select Crow, and Crow will ask you which app you'd like to open that URL/file in.
+- What's more, you also can tap the link icon in the top-right corner of the "Apps" tab and input the URL. Crow will detect the appropriate app and ask if you want to launch it.
 
 ## Compatibility
-Unfortunately, not all apps work in LiveContainer, so we have a [compatibility list](https://github.com/LiveContainer/LiveContainer/labels/compatibility) to tell if there is apps that have issues. If they aren't on this list, then it's likely going run. However, if it doesn't work, please make an [issue](https://github.com/LiveContainer/LiveContainer/issues/new/choose) about it.
+Unfortunately, not all apps work in Crow, so we have a [compatibility list](https://github.com/LiveContainer/LiveContainer/labels/compatibility) to tell if there is apps that have issues. If they aren't on this list, then it's likely going run. However, if it doesn't work, please make an [issue](https://github.com/LiveContainer/LiveContainer/issues/new/choose) about it.
 
 ## Building
 Download [OpenSSL xcframework](https://github.com/krzyzanowskim/OpenSSL/releases), decompress and put it in Depencencies.
@@ -160,11 +160,11 @@ Open Xcode, edit `DEVELOPMENT_TEAM[config=Debug]` in `xcconfigs/Global.xcconfig`
 
 ## Project structure
 ### Main executable
-- Core of LiveContainer
+- Core of Crow
 - Contains the logic of setting up guest environment and loading guest app.
-- If no app is selected, it loads LiveContainerSwiftUI.
+- If no app is selected, it loads CrowSwiftUI.
 
-### LiveContainerSwiftUI
+### CrowSwiftUI
 - SwiftUI rewrite of LiveContainerUI (by @hugeBlack)
 - Language file `Localizable.xcstrings` is in here for multilingual support. To help us translate LiveContainer, please visit [our crowdin project](https://crowdin.com/project/livecontainer)
 
@@ -177,12 +177,12 @@ Open Xcode, edit `DEVELOPMENT_TEAM[config=Debug]` in `xcconfigs/Global.xcconfig`
 
 ### TweakLoader
 - A simple tweak injector, which loads CydiaSubstrate and loads tweaks.
-- Injected to every app you install in LiveContainer.
+- Injected to every app you install in Crow.
 
 ### ZSign
-- The app signer shipped with LiveContainer.
+- The app signer shipped with Crow.
 - Originally made by [zhlynn](https://github.com/zhlynn/zsign).
-- LiveContainer uses [Feather's](https://github.com/khcrysalis/Feather) version of ZSign modified by khcrysalis.
+- Crow uses [Feather's](https://github.com/khcrysalis/Feather) version of ZSign modified by khcrysalis.
 - Changes are made to meet LiveContainer's needs.
 
 ## How does it work?
@@ -222,14 +222,14 @@ Open Xcode, edit `DEVELOPMENT_TEAM[config=Debug]` in `xcconfigs/Global.xcconfig`
 - The guest app's entry point calls `UIApplicationMain` and start up like any other iOS apps.
 
 ### Multi-Account support & Keychain Semi-Separation
-[128 keychain access groups](./entitlements.xml) are created and LiveContainer allocates them randomly to each container of the same app. So you can create 128 container with different keychain access groups.
+[128 keychain access groups](./entitlements.xml) are created and Crow allocates them randomly to each container of the same app. So you can create 128 container with different keychain access groups.
 
 ## Limitations
 - Entitlements from the guest app are not applied to the host app. This isn't a big deal since sideloaded apps requires only basic entitlements.
 - App Permissions are globally applied.
 - Guest app containers are not sandboxed. This means one guest app can access other guest apps' data.
-- App extensions aren't supported. they cannot be registered because: LiveContainer is sandboxed, SpringBoard doesn't know what apps are installed in LiveContainer, and they take up App ID.
-- Multitasking can be achieved by using multiple LiveContainer and the multitasking feature. However, while we were able to fix physical keyboard input issue on iPadOS (https://github.com/LiveContainer/LiveContainer/issues/524), iPhone Mirroring uses different checks which still broke it (https://github.com/LiveContainer/LiveContainer/issues/793).
+- App extensions aren't supported. they cannot be registered because: Crow is sandboxed, SpringBoard doesn't know what apps are installed in Crow, and they take up App ID.
+- Multitasking can be achieved by using multiple Crows and the multitasking feature. However, while we were able to fix physical keyboard input issue on iPadOS (https://github.com/LiveContainer/LiveContainer/issues/524), iPhone Mirroring uses different checks which still broke it (https://github.com/LiveContainer/LiveContainer/issues/793).
 - Remote push notification will not work
 - Querying custom URL schemes might not work(?)
 
