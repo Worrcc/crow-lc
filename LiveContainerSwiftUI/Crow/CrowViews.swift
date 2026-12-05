@@ -1769,6 +1769,24 @@ struct CrowSettingsView: View {
                     .padding(16)
                     .crowCard()
 
+                    CrowEyebrow("Minecraft").padding(.top, 16)
+                    NavigationLink(destination: MinecraftAccountScreen()) {
+                        HStack(spacing: 12) {
+                            Image(systemName: "person.crop.circle")
+                                .font(.title3).foregroundColor(.crowTextSecondary).frame(width: 28)
+                                .accessibilityHidden(true)
+                            Text("Minecraft account").font(.crowBody(17, weight: .semibold, relativeTo: .headline))
+                                .foregroundColor(.crowTextPrimary)
+                            Spacer()
+                            Image(systemName: "chevron.right").font(.caption.weight(.semibold)).foregroundColor(.crowDim)
+                        }
+                        .padding(16)
+                        .frame(minHeight: 44)
+                        .contentShape(Rectangle())
+                    }
+                    .crowPress()
+                    .crowSurfaceCard()
+
                     CrowEyebrow("Sync").padding(.top, 16)
                     NavigationLink(destination: CrowSyncSettingsView()) {
                         HStack(spacing: 12) {
