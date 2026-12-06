@@ -76,9 +76,8 @@ struct CrowBigPictureHome: View {
         VStack(alignment: .leading, spacing: 12) {
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 12) {
-                    ForEach(store.apps.indices, id: \.self) { index in
-                        let app = store.apps[index]
-                        NavigationLink(destination: CrowAppPage(app: app, store: store)) {
+                    ForEach(Array(store.apps.enumerated()), id: \.element.id) { index, app in
+                        NavigationLink(destination: CrowAppPage(item: .crow(app), store: store)) {
                             heroTile(app, width: index == 0 ? 336 : 260)
                         }
                         .buttonStyle(.plain)
@@ -125,7 +124,7 @@ struct CrowBigPictureHome: View {
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: 12) {
                         ForEach(apps) { app in
-                            NavigationLink(destination: CrowAppPage(app: app, store: store)) {
+                            NavigationLink(destination: CrowAppPage(item: .crow(app), store: store)) {
                                 VStack(alignment: .leading, spacing: 8) {
                                     CrowIconView(url: app.icon, name: app.name, size: 72)
                                     Text(app.name).font(.headline).foregroundColor(.white).lineLimit(1)
