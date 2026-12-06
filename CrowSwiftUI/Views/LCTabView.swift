@@ -18,12 +18,13 @@ struct LCTabView: View {
     @State var shouldToggleMainWindowOpen = false
     @Environment(\.scenePhase) var scenePhase
     @StateObject var downloadHelper = DownloadHelper()
+    @ObservedObject private var crowCoordinator = CrowCoordinator.shared
 
     let pub = NotificationCenter.default.publisher(for: UIScene.didDisconnectNotification)
     
     var body: some View {
         TabView(selection: $sharedModel.selectedTab) {
-            CrowLibraryView()
+            CrowLibraryTab()
                 .tabItem {
                     Label("Library", systemImage: "square.grid.2x2.fill")
                 }
@@ -66,6 +67,10 @@ struct LCTabView: View {
                     }
                 }
             }
+        }
+        .overlay {
+            // Crow: controller chrome (side menu, toast, button hints)
+            CrowControllerChrome(sideMenuOpen: $crowCoordinator.sideMenuOpen, sharedModel: sharedModel)
         }
         .downloadAlert(helper: downloadHelper)
         .environmentObject(downloadHelper)
@@ -117,6 +122,7 @@ struct LCTabView: View {
             if UserDefaults.standard.string(forKey: "webPageToOpen") != nil {
                 sharedModel.selectedTab = .apps
             }
+            crowCoordinator.start(sharedModel: sharedModel)
             closeDuplicatedWindow()
             checkLastLaunchError()
             checkTeamId()
