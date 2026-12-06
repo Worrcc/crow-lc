@@ -130,6 +130,7 @@ final class CrowFocusEngine {
         guard on != active else { return }
         active = on
         if on {
+            currentObject = nil // drop focus remembered from before the pad took over
             justActivated = true
             timer = Timer.scheduledTimer(withTimeInterval: 1.0 / 30.0, repeats: true) { [weak self] _ in
                 Task { @MainActor in self?.tick() }
@@ -196,7 +197,8 @@ final class CrowFocusEngine {
     private func walk(_ o: NSObject, window: UIWindow, into out: inout [CrowNode], depth: Int) {
         if depth > 80 || out.count > 500 { return }
         let view = o as? UIView
-        if let v = view, v.isHidden || v.alpha < 0.05 || v.accessibilityElementsHidden { return }
+        // SwiftUI .opacity(0) lands on layer.opacity, not alpha: hidden tabs' UIKit nav-bar buttons stayed focusable
+        if let v = view, v.isHidden || v.alpha < 0.05 || v.layer.opacity < 0.05 || !v.isUserInteractionEnabled || v.accessibilityElementsHidden { return }
         if o.isAccessibilityElement { consider(o, window: window, into: &out); return }
         if let els = o.accessibilityElements, !els.isEmpty {
             for case let e as NSObject in els { walk(e, window: window, into: &out, depth: depth + 1) }
@@ -220,7 +222,9 @@ final class CrowFocusEngine {
         if o is UITextField || o is UITextView || o is UITableViewCell || o is UICollectionViewCell { ok = ok || !t.contains(.staticText) }
         guard ok, let f = frame(of: o, window: window), f.width >= 12, f.height >= 12 else { return }
         let visible = f.intersection(window.bounds)
-        guard !visible.isNull, visible.width * visible.height >= f.width * f.height * 0.1 else { return }
+        guard !visible.isNull, visible.width * visible.height >= f.width * f.height * 0.5 else { return }
+        // under the hint bar / home indicator is not reachable
+        guard f.midY < window.bounds.maxY - window.safeAreaInsets.bottom - CrowCoordinator.hintBarHeight + 1 || frameFilter != nil else { return }
         if let filter = frameFilter, !filter.contains(CGPoint(x: f.midX, y: f.midY)) { return }
         out.append(CrowNode(object: o, frame: f, label: o.accessibilityLabel ?? "", traits: t))
     }

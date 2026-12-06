@@ -17,6 +17,7 @@ struct CrowHintBar: View {
         }
         .frame(maxWidth: .infinity, minHeight: 44)
         .background(Color.crowPanel.opacity(0.92).ignoresSafeArea(edges: .bottom))
+        .accessibilityHidden(true) // decoration only: never a focus candidate
     }
 
     private func hint(_ value: CrowGlyph, _ title: String) -> some View {
@@ -67,58 +68,63 @@ struct CrowSideMenu: View {
 
     var body: some View {
         GeometryReader { geometry in
+            // Mounted only while open: a closed menu must not dim the screen or offer hidden focus targets.
             ZStack(alignment: .leading) {
-                Color.black.opacity(0.55)
-                    .ignoresSafeArea()
-                    .contentShape(Rectangle())
-                    .onTapGesture { close() }
+                if isOpen {
+                    Color.black.opacity(0.55)
+                        .ignoresSafeArea()
+                        .contentShape(Rectangle())
+                        .onTapGesture { close() }
+                        .accessibilityHidden(true)
+                        .transition(.opacity)
 
-                VStack(alignment: .leading, spacing: 8) {
-                    Text("CROW")
-                        .font(.caption.weight(.bold))
-                        .tracking(2)
-                        .foregroundColor(.crowDim)
-                        .padding(.horizontal, 20)
-                        .padding(.bottom, 18)
-                    ForEach(items.indices, id: \.self) { index in
-                        let item = items[index]
-                        Button {
-                            sharedModel.selectedTab = item.0
-                            close()
-                        } label: {
-                            HStack(spacing: 16) {
-                                Image(systemName: item.2)
-                                    .font(.system(size: 21, weight: .semibold))
-                                    .frame(width: 28)
-                                Text(item.1).font(.system(size: 19, weight: .semibold))
-                                Spacer()
-                            }
-                            .foregroundColor(sharedModel.selectedTab == item.0 ? .white : .crowText)
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text("CROW")
+                            .font(.caption.weight(.bold))
+                            .tracking(2)
+                            .foregroundColor(.crowDim)
                             .padding(.horizontal, 20)
-                            .frame(height: 56)
-                            .background(sharedModel.selectedTab == item.0 ? Color.crowCard : .clear)
-                            .overlay(alignment: .leading) {
-                                if sharedModel.selectedTab == item.0 {
-                                    Color.crowBlue.frame(width: 4)
+                            .padding(.bottom, 18)
+                        ForEach(items.indices, id: \.self) { index in
+                            let item = items[index]
+                            Button {
+                                sharedModel.selectedTab = item.0
+                                close()
+                            } label: {
+                                HStack(spacing: 16) {
+                                    Image(systemName: item.2)
+                                        .font(.system(size: 21, weight: .semibold))
+                                        .frame(width: 28)
+                                    Text(item.1).font(.system(size: 19, weight: .semibold))
+                                    Spacer()
                                 }
+                                .foregroundColor(sharedModel.selectedTab == item.0 ? .white : .crowText)
+                                .padding(.horizontal, 20)
+                                .frame(height: 56)
+                                .background(sharedModel.selectedTab == item.0 ? Color.crowCard : .clear)
+                                .overlay(alignment: .leading) {
+                                    if sharedModel.selectedTab == item.0 {
+                                        Color.crowBlue.frame(width: 4)
+                                    }
+                                }
+                                .contentShape(Rectangle())
                             }
-                            .contentShape(Rectangle())
+                            .buttonStyle(.plain)
+                            .accessibilityLabel(item.1)
+                            .accessibilityAddTraits(sharedModel.selectedTab == item.0 ? .isSelected : [])
                         }
-                        .buttonStyle(.plain)
-                        .accessibilityLabel(item.1)
+                        Spacer()
                     }
-                    Spacer()
+                    .padding(.top, 42)
+                    .frame(width: min(300, geometry.size.width * 0.85),
+                           height: geometry.size.height)
+                    .background(Color.crowPanel)
+                    .transition(.move(edge: .leading))
                 }
-                .padding(.top, 42)
-                .frame(width: min(300, geometry.size.width * 0.85),
-                       height: geometry.size.height)
-                .background(Color.crowPanel)
-                .offset(x: isOpen ? 0 : -min(300, geometry.size.width * 0.85))
             }
             .animation(.easeOut(duration: 0.2), value: isOpen)
         }
         .ignoresSafeArea()
-        .accessibilityHidden(!isOpen)
     }
 
     private func close() {
@@ -146,11 +152,11 @@ struct CrowToast: View {
                 .shadow(color: .black.opacity(0.25), radius: 12, y: 4)
                 .padding(.top, 12)
                 .transition(.move(edge: .top).combined(with: .opacity))
-                .accessibilityElement(children: .combine)
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .allowsHitTesting(false)
+        .accessibilityHidden(true)
         .onChange(of: controller.lastEvent) { event in show(event) }
         .onAppear { show(controller.lastEvent) }
     }
@@ -184,7 +190,6 @@ struct CrowControllerChrome: View {
     var body: some View {
         ZStack {
             CrowSideMenu(isOpen: $sideMenuOpen, sharedModel: sharedModel)
-                .allowsHitTesting(sideMenuOpen)
             CrowToast()
             if controller.isConnected && controller.inputMode == .controller {
                 VStack {
