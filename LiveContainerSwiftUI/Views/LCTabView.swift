@@ -19,6 +19,7 @@ struct LCTabView: View {
     @Environment(\.scenePhase) var scenePhase
     @StateObject var downloadHelper = DownloadHelper()
     @ObservedObject private var crowSync = CrowSync.shared
+    @ObservedObject private var crowCoordinator = CrowCoordinator.shared
     // Crow: the tab the bar shows; never .apps/.tweaks (no such tab, iOS 15 misbehaves on an unmatched tag)
     @State private var shownTab: LCTabIdentifier = .crow
 
@@ -34,7 +35,7 @@ struct LCTabView: View {
                 .opacity(0)
                 .allowsHitTesting(false)
                 .accessibilityHidden(true)
-            CrowLibraryView()
+            CrowLibraryTab()
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .opacity(shownTab == .crow ? 1 : 0)
                 .allowsHitTesting(shownTab == .crow)
@@ -55,11 +56,17 @@ struct LCTabView: View {
         }
         .safeAreaInset(edge: .bottom, spacing: 0) {
             // Library keeps its own CrowDownloadBar inset; this sits below it
-            CrowTabBar(selection: Binding(get: { shownTab }, set: { tab in
-                shownTab = tab
-                sharedModel.selectedTab = tab
-            }), showSources: showSources)
+            if crowCoordinator.controllerMode {
+                // controller mode: LB/RB and the side menu replace the tab bar; the hint bar overlay owns this strip
+                Color.clear.frame(height: CrowCoordinator.hintBarHeight)
+            } else {
+                CrowTabBar(selection: Binding(get: { shownTab }, set: { tab in
+                    shownTab = tab
+                    sharedModel.selectedTab = tab
+                }), showSources: showSources)
+            }
         }
+        .overlay { CrowControllerChrome(sideMenuOpen: $crowCoordinator.sideMenuOpen, sharedModel: sharedModel) }
         .onChange(of: sharedModel.selectedTab) { tab in
             // .apps/.tweaks have no tab: the bar keeps showing the last real tab while selectedTab routes to LC
             if tab == .crow || tab == .sources || tab == .settings {
@@ -119,6 +126,7 @@ struct LCTabView: View {
             }
         }
         .task {
+            crowCoordinator.start(sharedModel: sharedModel)
             // Crow: a pending LC web page is opened by the hidden Apps list; the bar stays on Library
             if UserDefaults.standard.string(forKey: "webPageToOpen") != nil {
                 sharedModel.selectedTab = .apps
