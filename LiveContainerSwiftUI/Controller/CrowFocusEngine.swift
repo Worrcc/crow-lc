@@ -223,7 +223,7 @@ final class CrowFocusEngine {
         var container: Any? = o
         var hops = 0
         while owner == nil, hops < 12, let c = container as? NSObject {
-            container = c.accessibilityContainer
+            container = c.perform(NSSelectorFromString("accessibilityContainer"))?.takeUnretainedValue()
             owner = container as? UIView
             hops += 1
         }
