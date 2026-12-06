@@ -38,6 +38,47 @@ struct CrowBigPictureHome: View {
         return mine + all.filter { !isInstalled($0) }
     }
 
+    private enum PadFocus { case shelf, play, more, gear }
+    @State private var pf: PadFocus = .shelf
+    @ObservedObject private var coord = CrowCoordinator.shared
+
+    /// The Home handles the pad itself (the accessibility-tree focus ring was unreliable on SwiftUI here).
+    private var owns: Bool {
+        coord.controllerMode && !showSettings && detail == nil && !showDownloads && !coord.sideMenuOpen && store.message == nil
+    }
+
+    private func padAction(_ a: CrowPadAction) -> Bool {
+        guard owns else { return false }
+        let list = items
+        switch a {
+        case .left, .right:
+            let d = a == .right ? 1 : -1
+            switch pf {
+            case .shelf:
+                if let i = list.firstIndex(where: { $0.id == selected?.id }), list.indices.contains(i + d) {
+                    withAnimation(.easeInOut(duration: 0.25)) { selectedID = list[i + d].id }
+                }
+            case .play: if d > 0 { pf = .more }
+            case .more: if d < 0 { pf = .play }
+            case .gear: break
+            }
+        case .down: pf = pf == .gear ? .shelf : (pf == .shelf ? .play : pf)
+        case .up: pf = (pf == .play || pf == .more) ? .shelf : (pf == .shelf ? .gear : pf)
+        case .confirm:
+            switch pf {
+            case .shelf, .play: if let s = selected { open(s) }
+            case .more: detail = selected
+            case .gear: showSettings = true
+            }
+        default: return false
+        }
+        return true
+    }
+
+    private func ringed<S: Shape>(_ shape: S, _ f: PadFocus) -> some View {
+        shape.stroke(Color.white, lineWidth: 3).padding(-5).opacity(owns && pf == f ? 1 : 0)
+    }
+
     private var selected: CrowRowItem? {
         let list = items
         return list.first { $0.id == selectedID } ?? list.first
@@ -85,7 +126,13 @@ struct CrowBigPictureHome: View {
         .environment(\.colorScheme, .dark)
         .tint(.crowBlue)
         .task { await store.refresh() }
-        .onAppear(perform: readBattery)
+        .onAppear {
+            readBattery()
+            coord.homeHandler = { padAction($0) }
+            CrowFocusEngine.shared.suspended = owns
+        }
+        .onDisappear { coord.homeHandler = nil; CrowFocusEngine.shared.suspended = false }
+        .onChange(of: owns) { CrowFocusEngine.shared.suspended = $0 }
         .onReceive(tick) { _ in readBattery() }
         .onChange(of: pad.isConnected) { _ in readBattery() }
         // the focus ring "hovering" a tile selects it (its accessibility label is the game's name)
@@ -141,6 +188,7 @@ struct CrowBigPictureHome: View {
                     .frame(width: 44, height: 44).contentShape(Circle())
             }
             .buttonStyle(.plain)
+            .overlay(ringed(Circle(), .gear))
             .accessibilityLabel("Crow Settings")
         }
         .padding(.horizontal, 20)
@@ -170,13 +218,16 @@ struct CrowBigPictureHome: View {
     // MARK: Shelf
 
     private var shelf: some View {
-        ScrollView(.horizontal, showsIndicators: false) {
-            HStack(alignment: .top, spacing: 16) {
-                ForEach(items) { item in tile(item) }
+        ScrollViewReader { proxy in
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(alignment: .top, spacing: 16) {
+                    ForEach(items) { item in tile(item).id(item.id) }
+                }
+                .padding(.horizontal, 24)
+                .padding(.top, 26)
+                .padding(.bottom, 8)
             }
-            .padding(.horizontal, 24)
-            .padding(.top, 26)
-            .padding(.bottom, 8)
+            .onChange(of: selectedID) { id in if let id { withAnimation { proxy.scrollTo(id, anchor: .center) } } }
         }
     }
 
@@ -248,6 +299,7 @@ struct CrowBigPictureHome: View {
                         .contentShape(Capsule())
                 }
                 .buttonStyle(.plain)
+                .overlay(ringed(Capsule(), .play))
                 .accessibilityLabel("\(actionTitle(item)) \(item.name)")
                 Button { detail = item } label: {
                     Image(systemName: "ellipsis").font(.system(size: 18, weight: .bold)).foregroundColor(.white)
@@ -255,6 +307,7 @@ struct CrowBigPictureHome: View {
                         .contentShape(Circle())
                 }
                 .buttonStyle(.plain)
+                .overlay(ringed(Circle(), .more))
                 .accessibilityLabel("Details for \(item.name)")
             }
             stats(item)

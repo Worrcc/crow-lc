@@ -103,6 +103,8 @@ final class CrowFocusEngine {
     var frameFilter: CGRect? { didSet { if frameFilter != oldValue { focusInitialSoon() } } }
 
     private let ring = CrowFocusRing()
+    /// Set while a screen (the console Home) handles the pad itself: no ring, no accessibility walking.
+    var suspended = false { didSet { if suspended { ring.hide() } else if active { currentObject = nil; focusInitialSoon() } } }
     private(set) var active = false
     private var justActivated = false
     private var currentObject: NSObject?
@@ -337,7 +339,7 @@ final class CrowFocusEngine {
     }
 
     private func tick() {
-        guard active, let window = appWindow() else { return }
+        guard active, !suspended, let window = appWindow() else { return }
         tickCount += 1
         if tickCount % 15 == 0 {
             // slow path: re-resolve so stale accessibility nodes get replaced

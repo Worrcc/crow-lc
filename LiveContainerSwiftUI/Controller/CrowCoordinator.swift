@@ -14,6 +14,9 @@ final class CrowCoordinator: ObservableObject {
     static let hintBarHeight: CGFloat = 44
     private static let sideMenuWidth: CGFloat = 340
 
+    /// Set by the console Home: returns true when it consumed the action.
+    var homeHandler: ((CrowPadAction) -> Bool)?
+
     private weak var sharedModel: SharedModel?
     private var bag = Set<AnyCancellable>()
     private var started = false
@@ -75,6 +78,7 @@ final class CrowCoordinator: ObservableObject {
 
     func handle(_ a: CrowPadAction) {
         let e = CrowFocusEngine.shared
+        if sharedModel?.selectedTab == .crow, !sideMenuOpen, let h = homeHandler, h(a) { _ = e.consumeFirstPress(); return }
         // first press after touch only reveals the ring
         if e.consumeFirstPress() { return }
         switch a {
