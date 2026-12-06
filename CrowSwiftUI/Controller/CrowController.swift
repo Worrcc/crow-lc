@@ -82,7 +82,7 @@ final class CrowController: ObservableObject {
             bind(pad.buttonX, to: .secondary)
             bind(pad.buttonY, to: .tertiary)
             bind(pad.buttonMenu, to: .menu)
-            bind(pad.buttonOptions, to: .options)
+            if let options = pad.buttonOptions { bind(options, to: .options) }
             bind(pad.leftShoulder, to: .tabPrev)
             bind(pad.rightShoulder, to: .tabNext)
             bindTrigger(pad.leftTrigger, controller: controller, index: 0, action: .pageUp)
@@ -159,7 +159,7 @@ final class CrowController: ObservableObject {
         let sx = abs(right.xAxis.value) > 0.15 ? right.xAxis.value : 0
         let sy = abs(right.yAxis.value) > 0.15 ? right.yAxis.value : 0
         if sx != 0 || sy != 0 { inputMode = .controller }
-        scrollVector = CGVector(dx: sx, dy: sy)
+        scrollVector = CGVector(dx: CGFloat(sx), dy: CGFloat(sy))
         if sx == 0 && sy == 0 {
             displayLink?.invalidate()
             displayLink = nil
