@@ -281,6 +281,7 @@ final class CrowFocusEngine {
         currentLabel = n.label
         currentFrame = n.frame
         lostCount = 0
+        NotificationCenter.default.post(name: .crowFocusChanged, object: nil, userInfo: ["label": n.label])
         guard let window = appWindow() else { return }
         reveal(n, window: window)
         ring.show(n.frame, scene: window.windowScene, animated: animated)
@@ -482,4 +483,9 @@ final class CrowFocusEngine {
         s.setContentOffset(clamped(s, CGPoint(x: s.contentOffset.x, y: -s.adjustedContentInset.top)), animated: true)
         settleSoon(resetFocus: true)
     }
+}
+
+extension Notification.Name {
+    /// Posted whenever the focus ring lands on an element; userInfo["label"] is its accessibility label.
+    static let crowFocusChanged = Notification.Name("crowFocusChanged")
 }

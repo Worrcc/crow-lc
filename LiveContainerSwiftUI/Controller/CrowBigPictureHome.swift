@@ -1,35 +1,72 @@
 import SwiftUI
+import GameController
 
+/// Console-style home (shown while a pad is connected): a shelf of game icons on top, the focused game's
+/// headliner art behind it, and its playtime / version / size below, plus controller battery in the corner.
 struct CrowBigPictureHome: View {
     @ObservedObject private var store = CrowStore.shared
+    @ObservedObject private var sync = CrowSync.shared
+    @ObservedObject private var pad = CrowController.shared
+    @State private var selectedID: String?
+    @State private var detail: CrowRowItem?
     @State private var showSettings = false
     @State private var showDownloads = false
+    @State private var battery: (level: Float, charging: Bool)?
 
-    private var updates: [CrowAppEntry] { store.apps.filter { store.status($0) == .update } }
-    private var installed: [CrowAppEntry] { store.apps.filter { store.status($0) == .installed } }
-    private var available: [CrowAppEntry] { store.apps.filter { store.status($0) == .notInstalled } }
+    private let tick = Timer.publish(every: 15, on: .main, in: .common).autoconnect()
+
+    // MARK: Data
+
+    private func lc(_ item: CrowRowItem) -> LCAppModel? {
+        switch item {
+        case .crow(let app): return store.lcApp(app)
+        case .local(let l): return l
+        }
+    }
+
+    private func isInstalled(_ item: CrowRowItem) -> Bool {
+        if case .crow(let app) = item { return store.status(app) != .notInstalled }
+        return true
+    }
+
+    private func seconds(_ item: CrowRowItem) -> Double { lc(item)?.appInfo.crowPlaySeconds ?? 0 }
+
+    /// Installed games first, most played first; then what is available to install.
+    private var items: [CrowRowItem] {
+        let all = store.apps.map(CrowRowItem.crow) + store.localApps.map(CrowRowItem.local)
+        let mine = all.filter(isInstalled).sorted { seconds($0) > seconds($1) }
+        return mine + all.filter { !isInstalled($0) }
+    }
+
+    private var selected: CrowRowItem? {
+        let list = items
+        return list.first { $0.id == selectedID } ?? list.first
+    }
+
+    // MARK: Body
 
     var body: some View {
         NavigationView {
-            ScrollView {
-                VStack(alignment: .leading, spacing: 24) {
-                    header
-                    if store.apps.isEmpty {
-                        emptyState
+            ZStack {
+                backdrop
+                VStack(alignment: .leading, spacing: 0) {
+                    topBar
+                    if items.isEmpty {
+                        Spacer(); emptyState; Spacer()
                     } else {
-                        heroShelf
-                        shelf("Updates", apps: updates)
-                        shelf("Installed", apps: installed)
-                        shelf("Available", apps: available)
+                        shelf
+                        Spacer(minLength: 0)
+                        if let item = selected { panel(item) }
                     }
                 }
-                .padding(.vertical, 16)
             }
-            .background(CrowBackground())
-            .refreshable { await store.refresh() }
             .background(
-                NavigationLink(destination: CrowDownloadsView(store: store), isActive: $showDownloads) { EmptyView() }
-                    .hidden()
+                NavigationLink(destination: CrowDownloadsView(store: store), isActive: $showDownloads) { EmptyView() }.hidden()
+            )
+            .background(
+                NavigationLink(isActive: Binding(get: { detail != nil }, set: { if !$0 { detail = nil } })) {
+                    if let d = detail { CrowAppPage(item: d, store: store) }
+                } label: { EmptyView() }.hidden()
             )
             .navigationBarHidden(true)
         }
@@ -38,127 +75,267 @@ struct CrowBigPictureHome: View {
             CrowDownloadBar(store: store) { showDownloads = true }
         }
         .sheet(isPresented: $showSettings) {
-            CrowSettingsView(store: store)
-                .environment(\.colorScheme, .dark)
+            CrowSettingsView(store: store).environment(\.colorScheme, .dark)
         }
         .environment(\.colorScheme, .dark)
         .tint(.crowBlue)
         .task { await store.refresh() }
-        .alert("Crow", isPresented: Binding(
-            get: { store.message != nil },
-            set: { if !$0 { store.message = nil } }
-        )) {
+        .onAppear(perform: readBattery)
+        .onReceive(tick) { _ in readBattery() }
+        .onChange(of: pad.isConnected) { _ in readBattery() }
+        // the focus ring "hovering" a tile selects it (its accessibility label is the game's name)
+        .onReceive(NotificationCenter.default.publisher(for: .crowFocusChanged)) { note in
+            guard let label = note.userInfo?["label"] as? String,
+                  let hit = items.first(where: { $0.name == label }), hit.id != selectedID else { return }
+            withAnimation(.easeInOut(duration: 0.25)) { selectedID = hit.id }
+        }
+        .alert("Crow", isPresented: Binding(get: { store.message != nil }, set: { if !$0 { store.message = nil } })) {
             Button("OK", role: .cancel) {}
-        } message: {
-            Text(store.message ?? "")
+        } message: { Text(store.message ?? "") }
+    }
+
+    // MARK: Backdrop
+
+    private var backdrop: some View {
+        ZStack {
+            Color.crowBG
+            if let item = selected { hero(item).id(item.id).transition(.opacity) }
+            LinearGradient(colors: [.black.opacity(0.55), .clear, .black.opacity(0.88)], startPoint: .top, endPoint: .bottom)
+        }
+        .ignoresSafeArea()
+        .accessibilityHidden(true)
+    }
+
+    @ViewBuilder
+    private func hero(_ item: CrowRowItem) -> some View {
+        switch item {
+        case .crow(let app):
+            if let url = app.hero {
+                AsyncImage(url: url) { $0.resizable().scaledToFill() } placeholder: { CrowHeroBackdrop(app: app) }
+            } else {
+                CrowHeroBackdrop(app: app)
+            }
+        case .local(let l):
+            if let icon = l.appInfo.iconIsDarkIcon(true) {
+                Image(uiImage: icon).resizable().scaledToFill().blur(radius: 40, opaque: true).saturation(1.6).opacity(0.5)
+            }
         }
     }
 
-    private var header: some View {
-        HStack {
-            Text("Home").font(.largeTitle.bold()).foregroundColor(.white)
+    // MARK: Top bar
+
+    private var topBar: some View {
+        HStack(spacing: 14) {
+            Text("Games").font(.system(size: 22, weight: .bold)).foregroundColor(.white)
             Spacer()
+            batteryRing
+            Text(Date(), style: .time).font(.system(size: 17, weight: .medium)).foregroundColor(.white)
+                .accessibilityHidden(true)
             Button { showSettings = true } label: {
-                Image(systemName: "gearshape")
-                    .font(.system(size: 18, weight: .medium))
-                    .foregroundColor(.crowText)
-                    .frame(width: 44, height: 44)
-                    .background(RoundedRectangle(cornerRadius: crowRadius, style: .continuous).fill(Color.crowCard))
-                    .contentShape(Rectangle())
+                Image(systemName: "gearshape.fill").font(.system(size: 18)).foregroundColor(.white)
+                    .frame(width: 44, height: 44).contentShape(Circle())
             }
             .buttonStyle(.plain)
             .accessibilityLabel("Crow Settings")
         }
-        .padding(.horizontal, 16)
+        .padding(.horizontal, 20)
+        .padding(.top, 8)
     }
 
-    private var heroShelf: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 12) {
-                    ForEach(Array(store.apps.enumerated()), id: \.element.id) { index, app in
-                        NavigationLink(destination: CrowAppPage(item: .crow(app), store: store)) {
-                            heroTile(app, width: index == 0 ? 336 : 260)
-                        }
-                        .buttonStyle(.plain)
-                        .accessibilityElement(children: .combine)
-                        .accessibilityLabel("\(app.name), \(statusLabel(app))")
-                    }
-                }
-                .padding(.horizontal, 16)
+    private var batteryRing: some View {
+        let level = CGFloat(battery?.level ?? 0)
+        let tint: Color = (battery?.charging == true) ? .crowGreen : (level < 0.25 ? .crowWarning : .crowGreen)
+        return ZStack {
+            Circle().stroke(Color.white.opacity(0.18), lineWidth: 3)
+            Circle().trim(from: 0, to: battery == nil ? 0 : level)
+                .stroke(tint, style: StrokeStyle(lineWidth: 3, lineCap: .round)).rotationEffect(.degrees(-90))
+            Image(systemName: battery?.charging == true ? "bolt.fill" : "gamecontroller.fill")
+                .font(.system(size: 13)).foregroundColor(.white)
+        }
+        .frame(width: 34, height: 34)
+        .opacity(battery == nil ? 0.35 : 1)
+        .accessibilityHidden(true)
+    }
+
+    private func readBattery() {
+        guard let b = GCController.controllers().first?.battery else { battery = nil; return }
+        battery = (b.batteryLevel, b.batteryState == .charging || b.batteryState == .full)
+    }
+
+    // MARK: Shelf
+
+    private var shelf: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(alignment: .top, spacing: 16) {
+                ForEach(items) { item in tile(item) }
             }
+            .padding(.horizontal, 24)
+            .padding(.top, 26)
+            .padding(.bottom, 8)
         }
     }
 
-    private func heroTile(_ app: CrowAppEntry, width: CGFloat) -> some View {
-        ZStack(alignment: .bottomLeading) {
-            Group {
-                if let hero = app.hero {
-                    AsyncImage(url: hero) { image in
-                        image.resizable().scaledToFill()
-                    } placeholder: {
-                        CrowHeroBackdrop(app: app)
-                    }
-                } else {
-                    CrowHeroBackdrop(app: app)
-                }
+    private func tile(_ item: CrowRowItem) -> some View {
+        let isSel = item.id == selected?.id
+        return Button {
+            // touch: first tap selects, second opens; the pad has already selected it by focusing it
+            if isSel { open(item) } else { withAnimation(.easeInOut(duration: 0.25)) { selectedID = item.id } }
+        } label: {
+            VStack(spacing: 8) {
+                icon(item, size: 76)
+                    .overlay(RoundedRectangle(cornerRadius: 17, style: .continuous)
+                        .stroke(Color.white.opacity(isSel ? 0.9 : 0), lineWidth: 2.5))
+                    .overlay(alignment: .topTrailing) { badge(item) }
+                    .scaleEffect(isSel ? 1.18 : 1)
+                    .shadow(color: .black.opacity(isSel ? 0.5 : 0), radius: 14, y: 6)
+                Text(item.name).font(.system(size: 13, weight: .semibold)).foregroundColor(.white)
+                    .lineLimit(1).frame(width: 96).opacity(isSel ? 1 : 0)
+                    .padding(.top, isSel ? 8 : 0)
             }
-            LinearGradient(colors: [.clear, .black.opacity(0.82)], startPoint: .center, endPoint: .bottom)
-            VStack(alignment: .leading, spacing: 6) {
-                Text(app.name).font(.headline).foregroundColor(.white).lineLimit(1)
-                if let pill = statusPill(app) { pill }
-            }
-            .padding(16)
+            .contentShape(Rectangle())
         }
-        .frame(width: width, height: width * 9 / 16)
-        .clipShape(RoundedRectangle(cornerRadius: crowCardRadius, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: crowCardRadius, style: .continuous).strokeBorder(Color.crowCardEdge, lineWidth: 1))
+        .buttonStyle(.plain)
+        .accessibilityLabel(item.name)
+        .animation(.easeInOut(duration: 0.2), value: isSel)
     }
 
     @ViewBuilder
-    private func shelf(_ title: String, apps: [CrowAppEntry]) -> some View {
-        if !apps.isEmpty {
-            VStack(alignment: .leading, spacing: 12) {
-                CrowSectionHeader(title: title, count: apps.count)
-                    .padding(.horizontal, 16)
-                ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: 12) {
-                        ForEach(apps) { app in
-                            NavigationLink(destination: CrowAppPage(item: .crow(app), store: store)) {
-                                VStack(alignment: .leading, spacing: 8) {
-                                    CrowIconView(url: app.icon, name: app.name, size: 72)
-                                    Text(app.name).font(.headline).foregroundColor(.white).lineLimit(1)
-                                    if let pill = statusPill(app) { pill }
-                                }
-                                .frame(width: 148, alignment: .leading)
-                                .padding(12)
-                                .frame(minHeight: 148, alignment: .topLeading)
-                                .background(RoundedRectangle(cornerRadius: crowCardRadius, style: .continuous).fill(Color.crowCard))
-                                .overlay(RoundedRectangle(cornerRadius: crowCardRadius, style: .continuous).strokeBorder(Color.crowCardEdge, lineWidth: 1))
-                            }
-                            .buttonStyle(.plain)
-                            .accessibilityElement(children: .combine)
-                            .accessibilityLabel("\(app.name), \(statusLabel(app))")
+    private func badge(_ item: CrowRowItem) -> some View {
+        if case .crow(let app) = item {
+            if store.active?.id == app.id {
+                ProgressView().scaleEffect(0.7).frame(width: 22, height: 22).background(Circle().fill(Color.crowBG)).offset(x: 6, y: -6)
+            } else if store.status(app) == .update {
+                Circle().fill(Color.crowTeal).frame(width: 14, height: 14).overlay(Circle().stroke(Color.crowBG, lineWidth: 2)).offset(x: 5, y: -5)
+            } else if store.status(app) == .notInstalled {
+                Image(systemName: "arrow.down.circle.fill").font(.system(size: 20)).foregroundColor(.white)
+                    .background(Circle().fill(Color.crowBG)).offset(x: 6, y: -6)
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func icon(_ item: CrowRowItem, size: CGFloat) -> some View {
+        switch item {
+        case .crow(let app):
+            CrowIconView(url: app.icon, name: app.name, size: size)
+                .opacity(store.status(app) == .notInstalled ? 0.6 : 1)
+        case .local(let l):
+            Image(uiImage: l.appInfo.iconIsDarkIcon(true) ?? UIImage())
+                .resizable().scaledToFill().frame(width: size, height: size)
+                .clipShape(RoundedRectangle(cornerRadius: size * 0.22, style: .continuous))
+        }
+    }
+
+    // MARK: Selected game
+
+    private func panel(_ item: CrowRowItem) -> some View {
+        VStack(alignment: .leading, spacing: 14) {
+            Text(item.name).font(.system(size: 34, weight: .bold)).foregroundColor(.white).lineLimit(2)
+            if case .crow(let app) = item, !app.summary.isEmpty {
+                Text(app.summary).font(.system(size: 15)).foregroundColor(.white.opacity(0.75)).lineLimit(2)
+            }
+            HStack(spacing: 12) {
+                Button { open(item) } label: {
+                    Label(actionTitle(item), systemImage: actionIcon(item))
+                        .font(.system(size: 17, weight: .semibold)).foregroundColor(.black)
+                        .padding(.horizontal, 26).frame(height: 48)
+                        .background(Capsule().fill(Color.white))
+                        .contentShape(Capsule())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("\(actionTitle(item)) \(item.name)")
+                Button { detail = item } label: {
+                    Image(systemName: "ellipsis").font(.system(size: 18, weight: .bold)).foregroundColor(.white)
+                        .frame(width: 48, height: 48).background(Circle().fill(Color.white.opacity(0.18)))
+                        .contentShape(Circle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Details for \(item.name)")
+            }
+            stats(item)
+        }
+        .padding(.horizontal, 24)
+        .padding(.bottom, 20)
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private func stats(_ item: CrowRowItem) -> some View {
+        var cards: [(String, String, String)] = []
+        cards.append(("clock.fill", "Playtime", hours(seconds(item))))
+        switch item {
+        case .crow(let app):
+            let v: String? = lc(item)?.appInfo.version()
+            cards.append(("tag.fill", "Version", (v?.isEmpty == false ? v! : app.version)))
+            if let size = app.size { cards.append(("internaldrive.fill", "Size", crowBytes(size))) }
+            if store.status(app) == .update { cards.append(("arrow.triangle.2.circlepath", "Status", "Update available")) }
+        case .local:
+            if let v: String = lc(item)?.appInfo.version(), !v.isEmpty { cards.append(("tag.fill", "Version", v)) }
+        }
+        return ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 10) {
+                ForEach(cards.indices, id: \.self) { i in
+                    HStack(spacing: 10) {
+                        Image(systemName: cards[i].0).font(.system(size: 15)).foregroundColor(.white.opacity(0.8))
+                        VStack(alignment: .leading, spacing: 1) {
+                            Text(cards[i].1).font(.system(size: 11, weight: .medium)).foregroundColor(.white.opacity(0.6))
+                            Text(cards[i].2).font(.system(size: 15, weight: .semibold)).foregroundColor(.white)
                         }
                     }
-                    .padding(.horizontal, 16)
+                    .padding(.horizontal, 14).padding(.vertical, 10)
+                    .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(Color.black.opacity(0.4)))
+                    .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).stroke(Color.white.opacity(0.12), lineWidth: 1))
+                    .accessibilityElement(children: .combine)
                 }
             }
         }
     }
+
+    private func hours(_ s: Double) -> String {
+        if s < 60 { return "Not played" }
+        let m = Int(s / 60)
+        return m < 60 ? "\(m) min" : String(format: "%.1f hrs", s / 3600)
+    }
+
+    // MARK: Actions
+
+    private func actionTitle(_ item: CrowRowItem) -> String {
+        if case .crow(let app) = item {
+            switch store.status(app) {
+            case .installed: return "Play"
+            case .update: return "Update"
+            case .notInstalled: return "Install"
+            }
+        }
+        return "Play"
+    }
+
+    private func actionIcon(_ item: CrowRowItem) -> String {
+        actionTitle(item) == "Play" ? "play.fill" : "arrow.down.circle.fill"
+    }
+
+    private func open(_ item: CrowRowItem) {
+        switch item {
+        case .crow(let app):
+            if store.status(app) == .installed { sync.play(app) } else { detail = item }
+        case .local(let l):
+            store.play(local: l)
+        }
+    }
+
+    // MARK: Empty
 
     private var emptyState: some View {
         VStack(spacing: 12) {
             if store.lastError == nil && store.source == "nothing" {
                 ProgressView().tint(.crowBlue)
-                Text("Loading your library…").font(.subheadline).foregroundColor(.crowDim)
+                Text("Loading your library…").font(.subheadline).foregroundColor(.white.opacity(0.7))
             } else {
                 let failed = store.lastError != nil
                 Image(systemName: failed ? "exclamationmark.icloud" : "square.stack.3d.up.slash")
-                    .font(.system(size: 40)).foregroundColor(.crowDim).accessibilityHidden(true)
-                Text(failed ? "Couldn't load your library" : "No apps yet").font(.headline).foregroundColor(.white)
+                    .font(.system(size: 40)).foregroundColor(.white.opacity(0.7)).accessibilityHidden(true)
+                Text(failed ? "Couldn't load your library" : "No games yet").font(.headline).foregroundColor(.white)
                 Text(store.lastError ?? "The manifest has no apps. Check the manifest URL in Settings.")
-                    .font(.subheadline).foregroundColor(.crowDim).multilineTextAlignment(.center)
+                    .font(.subheadline).foregroundColor(.white.opacity(0.7)).multilineTextAlignment(.center)
                 HStack(spacing: 12) {
                     if failed {
                         Button("Try again") { Task { await store.refresh() } }
@@ -171,26 +348,5 @@ struct CrowBigPictureHome: View {
         }
         .frame(maxWidth: .infinity)
         .padding(24)
-        .crowCard()
-        .padding(.horizontal, 16)
-    }
-
-    private func statusLabel(_ app: CrowAppEntry) -> String {
-        if store.active?.id == app.id {
-            return store.status(app) == .notInstalled ? "Installing" : "Updating"
-        }
-        switch store.status(app) {
-        case .update: return "Update available"
-        case .installed: return "Installed"
-        case .notInstalled: return "Available to install"
-        }
-    }
-
-    private func statusPill(_ app: CrowAppEntry) -> CrowPill? {
-        if store.active?.id == app.id {
-            let verb = store.status(app) == .notInstalled ? "Installing" : "Updating"
-            return CrowPill(text: store.installing ? "\(verb)…" : "\(verb) \(Int(store.fraction * 100))%", color: .crowBlue)
-        }
-        return store.status(app) == .update ? CrowPill(text: "Update", color: .crowBlue) : nil
     }
 }
