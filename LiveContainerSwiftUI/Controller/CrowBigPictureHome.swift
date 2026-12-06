@@ -47,19 +47,24 @@ struct CrowBigPictureHome: View {
 
     var body: some View {
         NavigationView {
-            ZStack {
-                backdrop
-                VStack(alignment: .leading, spacing: 0) {
-                    topBar
-                    if items.isEmpty {
-                        Spacer(); emptyState; Spacer()
-                    } else {
-                        shelf
-                        Spacer(minLength: 0)
-                        if let item = selected { panel(item) }
+            GeometryReader { geo in
+                // scrolls so the info panel stays reachable when the screen is short (landscape)
+                ScrollView(.vertical, showsIndicators: false) {
+                    VStack(alignment: .leading, spacing: 0) {
+                        topBar
+                        if items.isEmpty {
+                            Spacer(); emptyState; Spacer()
+                        } else {
+                            shelf
+                            Spacer(minLength: 16)
+                            if let item = selected { panel(item) }
+                        }
                     }
+                    .frame(width: geo.size.width)
+                    .frame(minHeight: geo.size.height, alignment: .top)
                 }
             }
+            .background(backdrop)
             .background(
                 NavigationLink(destination: CrowDownloadsView(store: store), isActive: $showDownloads) { EmptyView() }.hidden()
             )
@@ -99,7 +104,7 @@ struct CrowBigPictureHome: View {
     private var backdrop: some View {
         ZStack {
             Color.crowBG
-            if let item = selected { hero(item).id(item.id).transition(.opacity) }
+            if let item = selected { Color.clear.overlay(hero(item)).clipped().id(item.id).transition(.opacity) }
             LinearGradient(colors: [.black.opacity(0.55), .clear, .black.opacity(0.88)], startPoint: .top, endPoint: .bottom)
         }
         .ignoresSafeArea()
