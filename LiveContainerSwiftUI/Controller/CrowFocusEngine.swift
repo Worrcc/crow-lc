@@ -191,6 +191,7 @@ final class CrowFocusEngine {
         for n in out where !unique.contains(where: { abs($0.frame.midX - n.frame.midX) < 2 && abs($0.frame.midY - n.frame.midY) < 2 && abs($0.frame.width - n.frame.width) < 4 }) {
             unique.append(n)
         }
+        NotificationCenter.default.post(name: .crowFocusDebug, object: nil, userInfo: ["count": unique.count])
         return unique
     }
 
@@ -214,6 +215,30 @@ final class CrowFocusEngine {
         for s in v.subviews { walk(s, window: window, into: &out, depth: depth + 1) }
     }
 
+    /// A node can sit inside a view whose *ancestor* is invisible (SwiftUI .opacity(0) on a hidden tab) or covered:
+    /// walking down never sees that, so check the owning view's whole superview chain and, for real UIKit
+    /// views, that a touch at their centre would actually land on them.
+    private func reachable(_ o: NSObject, visibleFrame: CGRect, window: UIWindow) -> Bool {
+        var owner: UIView? = o as? UIView
+        var container: Any? = o
+        var hops = 0
+        while owner == nil, hops < 12, let c = container as? NSObject {
+            container = c.accessibilityContainer
+            owner = container as? UIView
+            hops += 1
+        }
+        var v = owner
+        while let x = v {
+            if x.isHidden || x.alpha < 0.05 || x.layer.opacity < 0.05 { return false }
+            v = x.superview
+        }
+        if let view = o as? UIView {
+            let p = CGPoint(x: visibleFrame.midX, y: visibleFrame.midY)
+            guard let hit = window.hitTest(p, with: nil), hit === view || hit.isDescendant(of: view) else { return false }
+        }
+        return true
+    }
+
     private func consider(_ o: NSObject, window: UIWindow, into out: inout [CrowNode]) {
         let t = o.accessibilityTraits
         if t.contains(.notEnabled) { return }
@@ -226,6 +251,7 @@ final class CrowFocusEngine {
         // under the hint bar / home indicator is not reachable
         guard f.midY < window.bounds.maxY - window.safeAreaInsets.bottom - CrowCoordinator.hintBarHeight + 1 || frameFilter != nil else { return }
         if let filter = frameFilter, !filter.contains(CGPoint(x: f.midX, y: f.midY)) { return }
+        guard reachable(o, visibleFrame: visible, window: window) else { return }
         out.append(CrowNode(object: o, frame: f, label: o.accessibilityLabel ?? "", traits: t))
     }
 
@@ -487,5 +513,7 @@ final class CrowFocusEngine {
 
 extension Notification.Name {
     /// Posted whenever the focus ring lands on an element; userInfo["label"] is its accessibility label.
+    /// Temporary on-screen diagnostics (hint bar): number of focus targets found.
+    static let crowFocusDebug = Notification.Name("crowFocusDebug")
     static let crowFocusChanged = Notification.Name("crowFocusChanged")
 }

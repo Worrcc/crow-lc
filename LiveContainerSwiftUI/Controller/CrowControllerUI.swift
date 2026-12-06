@@ -3,6 +3,7 @@ import SwiftUI
 @MainActor
 struct CrowHintBar: View {
     @ObservedObject private var controller = CrowController.shared
+    @State private var targets = 0
 
     var body: some View {
         HStack(spacing: 18) {
@@ -14,7 +15,9 @@ struct CrowHintBar: View {
                 glyph(.tabNext)
                 Text("Switch tab").font(.caption).foregroundColor(.crowDim)
             }
+            Text("\(targets)").font(.system(size: 10)).foregroundColor(.crowDim.opacity(0.6)) // focus targets found (debug)
         }
+        .onReceive(NotificationCenter.default.publisher(for: .crowFocusDebug)) { targets = ($0.userInfo?["count"] as? Int) ?? 0 }
         .frame(maxWidth: .infinity, minHeight: 44)
         .background(Color.crowPanel.opacity(0.92).ignoresSafeArea(edges: .bottom))
         .accessibilityHidden(true) // decoration only: never a focus candidate
