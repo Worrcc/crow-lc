@@ -453,6 +453,8 @@ final class CrowFocusEngine {
         let ns = nodes()
         guard let cur = rematch(ns) else { if let i = initial(ns) { focus(i) }; return }
         ring.press()
+        // the nav bar's back arrow: pop directly, its accessibilityActivate does not always fire
+        if cur.frame.minX < 90, cur.frame.minY < 140, let v = ownerView(cur.object), v.crowInNavigationBar, goBack() { return }
         if cur.traits.contains(.searchField) || cur.object is UITextField || cur.object is UITextView {
             if !cur.object.accessibilityActivate(), let r = cur.object as? UIResponder { r.becomeFirstResponder() }
             return
@@ -638,4 +640,8 @@ extension View {
 extension Notification.Name {
     /// Posted whenever the focus ring lands on an element; userInfo["label"] is its accessibility label.
     static let crowFocusChanged = Notification.Name("crowFocusChanged")
+}
+
+private extension UIView {
+    var crowInNavigationBar: Bool { var v: UIView? = self; while let x = v { if x is UINavigationBar { return true }; v = x.superview }; return false }
 }

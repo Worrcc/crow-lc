@@ -806,9 +806,14 @@ private struct CrowInstallSheet: View {
                     Task { await store.install(app, lcDownloader: downloadHelper) }
                 }
                 .buttonStyle(CrowButton(kind: .install))
+                .crowPadTarget(isUpdate ? "Update" : "Install") {
+                    presentation.wrappedValue.dismiss()
+                    Task { await store.install(app, lcDownloader: downloadHelper) }
+                }
                 .padding(.top, 8)
                 Button("Cancel") { presentation.wrappedValue.dismiss() }
                     .buttonStyle(CrowButton(kind: .outline))
+                    .crowPadTarget("Cancel") { presentation.wrappedValue.dismiss() }
             }
             .padding(24)
             .frame(maxWidth: .infinity)
