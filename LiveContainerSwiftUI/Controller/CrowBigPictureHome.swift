@@ -204,8 +204,17 @@ struct CrowBigPictureHome: View {
             Circle().stroke(Color.white.opacity(0.18), lineWidth: 3)
             Circle().trim(from: 0, to: battery == nil ? 0 : level)
                 .stroke(tint, style: StrokeStyle(lineWidth: 3, lineCap: .round)).rotationEffect(.degrees(-90))
-            Image(systemName: battery?.charging == true ? "bolt.fill" : "gamecontroller.fill")
-                .font(.system(size: 13)).foregroundColor(.white)
+            Image(systemName: "gamecontroller.fill").font(.system(size: 13)).foregroundColor(.white)
+        }
+        .overlay(alignment: .bottomTrailing) {
+            // charging: a battery with a bolt sits on top of the controller icon
+            if battery?.charging == true {
+                ZStack {
+                    Image(systemName: "battery.100").font(.system(size: 17)).foregroundColor(.crowGreen)
+                    Image(systemName: "bolt.fill").font(.system(size: 8, weight: .black)).foregroundColor(.black)
+                }
+                .padding(2).background(Circle().fill(Color.crowBG)).offset(x: 8, y: 8)
+            }
         }
         .frame(width: 34, height: 34)
         .opacity(battery == nil ? 0.35 : 1)
