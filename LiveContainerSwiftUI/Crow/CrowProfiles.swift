@@ -141,6 +141,7 @@ struct CrowProfilesCard: View {
                 .overlay(Capsule().strokeBorder(on ? Color.crowTeal.opacity(0.55) : Color.crowLine, lineWidth: 1))
         }
         .crowPress()
+        .crowPadTarget("Profile \(profile.name)") { switchTo(profile.id) }
         .accessibilityLabel("Profile \(profile.name)")
         .accessibilityAddTraits(on ? .isSelected : [])
         .contextMenu {

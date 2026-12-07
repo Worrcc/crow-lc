@@ -829,6 +829,8 @@ struct CrowAppPage: View {
     @State private var favorites = CrowFavorites.load()
     @State private var sharing = false
     @State private var showMods = false
+    @State private var pushManage = false
+    @State private var pushHistory = false
     @State private var showUpdateConfirmation = false
     @State private var errorText: String?
     @StateObject private var uninstallAlert = YesNoHelper()
@@ -898,6 +900,7 @@ struct CrowAppPage: View {
                                 .frame(minHeight: 44)
                                 .contentShape(Rectangle())
                                 .padding(.vertical, -8)
+                                .crowPadTarget("More") { expanded = true }
                         }
                     }
 
@@ -937,9 +940,10 @@ struct CrowAppPage: View {
                         HStack(alignment: .firstTextBaseline) {
                             CrowEyebrow("Version history")
                             Spacer()
-                            NavigationLink(destination: CrowDownloadsView(store: store)) {
+                            NavigationLink(destination: CrowDownloadsView(store: store), isActive: $pushHistory) {
                                 Text("See all ›").font(.crowBody(14, relativeTo: .footnote)).foregroundColor(.crowTextSecondary)
                             }
+                            .crowPadTarget("See all") { pushHistory = true }
                         }
                         let recent = Array(records.prefix(3))
                         ForEach(Array(recent.enumerated()), id: \.element.id) { index, record in
@@ -1207,10 +1211,11 @@ struct CrowAppPage: View {
                     .font(.subheadline.weight(.medium)).foregroundColor(.crowText).lineLimit(1)
             }
             Spacer(minLength: 8)
-            NavigationLink(destination: LCAppSettingsView(model: lc)) {
+            NavigationLink(destination: LCAppSettingsView(model: lc), isActive: $pushManage) {
                 Text("Manage").font(.crowBody(15, weight: .semibold, relativeTo: .subheadline)).foregroundColor(.crowTealText)
                     .frame(minHeight: 44)
             }
+            .crowPadTarget("Manage") { pushManage = true }
         }
         .padding(.horizontal, 16)
         .padding(.vertical, 6)
@@ -1237,10 +1242,12 @@ struct CrowAppPage: View {
                     Button { install(app) } label: { Label("Install", systemImage: "arrow.down.circle.fill") }
                         .buttonStyle(CrowButton(kind: .install))
                         .disabled(busy)
+                        .crowPadTarget("Install", enabled: !busy) { install(app) }
                 case .update:
                     Button { showUpdateConfirmation = true } label: { Label("Update", systemImage: "arrow.triangle.2.circlepath") }
                         .buttonStyle(CrowButton(kind: .install))
                         .disabled(busy)
+                        .crowPadTarget("Update", enabled: !busy) { showUpdateConfirmation = true }
                     // the installed (older) build stays playable
                     playButton
                 case .installed:
@@ -1314,6 +1321,7 @@ private struct CrowTweaksCard: View {
                         Text("No tweaks yet").font(.crowBody(15, relativeTo: .subheadline)).foregroundColor(.crowDim)
                         Button { sharedModel.selectedTab = .sources } label: { Label("Browse sources", systemImage: "magnifyingglass") }
                             .buttonStyle(CrowButton(kind: .outline))
+                            .crowPadTarget("Browse sources") { sharedModel.selectedTab = .sources }
                     }
                     .frame(maxWidth: .infinity)
                     .padding(16)
