@@ -379,7 +379,19 @@ final class CrowFocusEngine {
         NotificationCenter.default.post(name: .crowFocusChanged, object: nil, userInfo: ["label": n.label])
         guard let window = appWindow() else { return }
         reveal(n, window: window)
-        ring.show(n.frame, scene: window.windowScene, animated: animated)
+        ring.show(ringFrame(n.object, n.frame, window), scene: window.windowScene, animated: animated)
+    }
+
+    /// A toggle row's node covers the whole row; ring only the switch inside it.
+    private func ringFrame(_ o: NSObject, _ f: CGRect, _ window: UIWindow) -> CGRect {
+        guard o.accessibilityTraits.contains(.adjustable) || o is UISwitch || ownerView(o) != nil, f.width > 90 else { return f }
+        func find(_ v: UIView) -> CGRect? {
+            if v is UISwitch { let r = v.convert(v.bounds, to: window); return f.insetBy(dx: -2, dy: -2).contains(r) ? r : nil }
+            for s in v.subviews { if let r = find(s) { return r } }
+            return nil
+        }
+        guard let root = (o as? UIView) ?? ownerView(o), let r = find(root) else { return f }
+        return r.insetBy(dx: -4, dy: -4)
     }
 
     private func refreshOrInitial() {
@@ -419,7 +431,7 @@ final class CrowFocusEngine {
         if let o = currentObject, let f = frame(of: o, window: window), !f.isEmpty, f != currentFrame {
             currentFrame = f
             if frameFilter == nil, !currentLabel.isEmpty { memory[screenKey()] = (currentLabel, f) }
-            ring.show(f, scene: window.windowScene, animated: false)
+            ring.show(ringFrame(o, f, window), scene: window.windowScene, animated: false)
         }
     }
 
