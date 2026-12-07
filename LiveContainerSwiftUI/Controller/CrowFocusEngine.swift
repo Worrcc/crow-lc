@@ -176,10 +176,20 @@ final class CrowFocusEngine {
         return nil
     }
 
+    /// A child controller whose view (or any parent) is invisible: a SwiftUI tab hidden with opacity(0).
+    private func isHiddenVC(_ vc: UIViewController) -> Bool {
+        var v = vc.viewIfLoaded
+        while let x = v {
+            if x.isHidden || x.alpha < 0.05 || x.layer.opacity < 0.05 { return true }
+            v = x.superview
+        }
+        return false
+    }
+
     private func deepestNav(_ vc: UIViewController) -> UINavigationController? {
         let kids: [UIViewController]
         if let tab = vc as? UITabBarController { kids = tab.selectedViewController.map { [$0] } ?? [] } else { kids = vc.children }
-        for c in kids { if let n = deepestNav(c) { return n } }
+        for c in kids where !isHiddenVC(c) { if let n = deepestNav(c) { return n } }
         if let n = vc as? UINavigationController, n.viewControllers.count > 1 { return n }
         return nil
     }
@@ -241,13 +251,23 @@ final class CrowFocusEngine {
     }
 
     /// True when the view sits inside a scroll view that can scroll (so off-screen siblings are reachable by scrolling).
-    private func inScrollable(_ owner: UIView?) -> Bool {
+    private func inScrollable(_ owner: UIView?, frame: CGRect, window: UIWindow) -> Bool {
         var v = owner
         while let x = v {
             if let s = x as? UIScrollView, s.isScrollEnabled, canScroll(s, vertical: true) || canScroll(s, vertical: false) { return true }
             v = x.superview
         }
-        return false
+        return scrollerFor(frame, window: window) != nil
+    }
+
+    /// SwiftUI nodes hang off a hosting view that sits *above* its scroll view, so match by geometry:
+    /// a scrollable view whose on-screen area lines up with the node on the axis it does not scroll along.
+    private func scrollerFor(_ f: CGRect, window: UIWindow) -> UIScrollView? {
+        scrollables(in: window).filter { s in
+            let r = s.convert(s.bounds, to: window)
+            return (canScroll(s, vertical: true) && f.maxX > r.minX && f.minX < r.maxX)
+                || (canScroll(s, vertical: false) && f.maxY > r.minY && f.minY < r.maxY)
+        }.min { $0.bounds.width * $0.bounds.height < $1.bounds.width * $1.bounds.height }
     }
 
     /// A node can sit inside a view whose *ancestor* is invisible (SwiftUI .opacity(0) on a hidden tab) or covered:
@@ -277,7 +297,7 @@ final class CrowFocusEngine {
         let onScreen = !visible.isNull && visible.width * visible.height >= f.width * f.height * 0.5
         let owner = ownerView(o)
         // off-screen elements inside a scrolling list still count: moving to one scrolls it into view
-        if !onScreen && (frameFilter != nil || !inScrollable(owner)) { return }
+        if !onScreen && (frameFilter != nil || !inScrollable(owner, frame: f, window: window)) { return }
         if let filter = frameFilter, !filter.contains(CGPoint(x: f.midX, y: f.midY)) { return }
         guard reachable(o, owner: owner, visibleFrame: visible, window: window, onScreen: onScreen) else { return }
         out.append(CrowNode(object: o, frame: f, label: o.accessibilityLabel ?? "", traits: t))
@@ -303,7 +323,7 @@ final class CrowFocusEngine {
         let body = ns.filter { $0.frame.midY < h * 0.88 && $0.frame.midY > 0 }
         // a pushed page opens on its main action (the biggest button), not on the back arrow
         if frameFilter == nil, let root = window.rootViewController, deepestNav(topPresented(root) ?? root) != nil,
-           let big = body.max(by: { $0.frame.width * $0.frame.height < $1.frame.width * $1.frame.height }) { return big }
+           let big = body.filter({ $0.traits.contains(.button) }).max(by: { $0.frame.width * $0.frame.height < $1.frame.width * $1.frame.height }) { return big }
         return (body.isEmpty ? ns : body).min { a, b in
             let ra = (a.frame.minY / 30).rounded(), rb = (b.frame.minY / 30).rounded()
             return ra != rb ? ra < rb : a.frame.minX < b.frame.minX
@@ -388,6 +408,7 @@ final class CrowFocusEngine {
         }
         if let o = currentObject, let f = frame(of: o, window: window), !f.isEmpty, f != currentFrame {
             currentFrame = f
+            if frameFilter == nil, !currentLabel.isEmpty { memory[screenKey()] = (currentLabel, f) }
             ring.show(f, scene: window.windowScene, animated: false)
         }
     }
@@ -491,13 +512,16 @@ final class CrowFocusEngine {
 
     /// Keep the focused element on screen inside every scroll view that holds it.
     private func reveal(_ n: CrowNode, window: UIWindow) {
-        var v: UIView? = ownerView(n.object) ?? window.hitTest(CGPoint(x: n.frame.midX, y: n.frame.midY), with: nil)
-        while let x = v {
-            if let s = x as? UIScrollView, s.isScrollEnabled, canScroll(s, vertical: true) || canScroll(s, vertical: false) {
-                s.scrollRectToVisible(s.convert(n.frame, from: window).insetBy(dx: -24, dy: -24), animated: true)
+        var scrollers: [UIScrollView] = []
+        for start in [ownerView(n.object), window.hitTest(CGPoint(x: n.frame.midX, y: n.frame.midY), with: nil)] {
+            var v = start
+            while let x = v {
+                if let s = x as? UIScrollView, s.isScrollEnabled, canScroll(s, vertical: true) || canScroll(s, vertical: false), !scrollers.contains(s) { scrollers.append(s) }
+                v = x.superview
             }
-            v = x.superview
         }
+        if scrollers.isEmpty, let s = scrollerFor(n.frame, window: window) { scrollers = [s] }
+        for s in scrollers { s.scrollRectToVisible(s.convert(n.frame, from: window).insetBy(dx: -24, dy: -24), animated: true) }
     }
 
     /// No element in that direction: scroll the list/shelf and focus what appears.
