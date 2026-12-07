@@ -1258,10 +1258,12 @@ struct CrowAppPage: View {
                 .buttonStyle(CrowButton(kind: .play))
                 // launching replaces this process and would kill a running install
                 .disabled(store.installing || sync.play != nil)
+                .crowPadTarget("Play", enabled: !(store.installing || sync.play != nil)) { play() }
             if lc != nil && CrowMods.supportsMods(lc, name: item.name) {
                 Button { showMods = true } label: { Image(systemName: "puzzlepiece.extension").frame(height: 52) }
                     .buttonStyle(CrowButton(kind: .outline))
                     .frame(width: 52)
+                    .crowPadTarget("Mods") { showMods = true }
                     .accessibilityLabel("Mods")
                     .sheet(isPresented: $showMods) {
                         CrowModsView(appName: item.name,

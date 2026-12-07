@@ -175,9 +175,6 @@ struct CrowButton: ButtonStyle {
                     .overlay(shape.strokeBorder(s.stroke, lineWidth: 1))
             }
         }
-        // one button element: the controller focus engine only lists nodes that carry the button trait
-        .accessibilityElement(children: .combine)
-        .accessibilityAddTraits(.isButton)
         .foregroundColor(s.text)
         .overlay(shape.fill(Color.black.opacity(configuration.isPressed ? 0.08 : 0)).allowsHitTesting(false))
         .opacity(isEnabled ? 1 : 0.45)

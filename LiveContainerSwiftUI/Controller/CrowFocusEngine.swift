@@ -1,3 +1,4 @@
+import SwiftUI
 import UIKit
 
 // Controller focus for the whole app. Instead of rewriting every screen, the engine walks the on-screen
@@ -106,6 +107,8 @@ final class CrowFocusEngine {
     /// Names the current tab, so each tab/page remembers its own focused element.
     var contextProvider: (() -> String)?
     private var memory: [String: (label: String, frame: CGRect)] = [:]
+    /// Explicit targets for SwiftUI buttons the accessibility walk does not list (see crowPadTarget).
+    let padTargets = NSHashTable<CrowPadTargetView>.weakObjects()
 
     private func screenKey() -> String {
         let ctx = contextProvider?() ?? ""
@@ -209,6 +212,7 @@ final class CrowFocusEngine {
         let top = topPresented(rootVC) ?? rootVC
         var out: [CrowNode] = []
         walk(top.view, window: window, into: &out, depth: 0)
+        for t in padTargets.allObjects where t.window === window && t.isDescendant(of: top.view) { consider(t, window: window, into: &out) }
         // drop duplicates (a control and its accessibility wrapper)
         var unique: [CrowNode] = []
         for n in out where !unique.contains(where: { abs($0.frame.midX - n.frame.midX) < 2 && abs($0.frame.midY - n.frame.midY) < 2 && abs($0.frame.width - n.frame.width) < 4 }) {
@@ -279,7 +283,8 @@ final class CrowFocusEngine {
             if x.isHidden || x.alpha < 0.05 || x.layer.opacity < 0.05 { return false }
             v = x.superview
         }
-        if onScreen, let view = o as? UIView {
+        // pad targets sit behind their SwiftUI button on purpose, so a touch never lands on them
+        if onScreen, let view = o as? UIView, !(view is CrowPadTargetView) {
             let p = CGPoint(x: visibleFrame.midX, y: visibleFrame.midY)
             guard let hit = window.hitTest(p, with: nil), hit === view || hit.isDescendant(of: view) else { return false }
         }
@@ -576,6 +581,45 @@ final class CrowFocusEngine {
         guard let window = appWindow(), let s = scrollTarget(vertical: true, near: nil, window: window) else { return }
         s.setContentOffset(clamped(s, CGPoint(x: s.contentOffset.x, y: -s.adjustedContentInset.top)), animated: true)
         settleSoon(resetFocus: true)
+    }
+}
+
+/// Invisible UIKit stand-in behind a SwiftUI button: the engine lists it directly and activates it, since pure
+/// SwiftUI buttons inside a pushed ScrollView page (Play, Mods) never showed up in the accessibility walk.
+/// Not an accessibility element itself, so VoiceOver still only sees the real button.
+final class CrowPadTargetView: UIView {
+    var action: () -> Void = {}
+    override func didMoveToWindow() {
+        super.didMoveToWindow()
+        if window != nil { CrowFocusEngine.shared.padTargets.add(self) }
+    }
+    override func accessibilityActivate() -> Bool {
+        guard !accessibilityTraits.contains(.notEnabled) else { return false }
+        action()
+        return true
+    }
+}
+
+private struct CrowPadTarget: UIViewRepresentable {
+    let label: String
+    let enabled: Bool
+    let action: () -> Void
+    func makeUIView(context: Context) -> CrowPadTargetView {
+        let v = CrowPadTargetView()
+        v.isUserInteractionEnabled = false
+        return v
+    }
+    func updateUIView(_ v: CrowPadTargetView, context: Context) {
+        v.accessibilityLabel = label
+        v.accessibilityTraits = enabled ? .button : [.button, .notEnabled]
+        v.action = action
+    }
+}
+
+extension View {
+    /// Makes this button reachable and pressable with a controller; pass the button's own action and enabled state.
+    func crowPadTarget(_ label: String, enabled: Bool = true, action: @escaping () -> Void) -> some View {
+        background(CrowPadTarget(label: label, enabled: enabled, action: action))
     }
 }
 
