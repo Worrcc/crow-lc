@@ -41,10 +41,11 @@ struct CrowBigPictureHome: View {
     private enum PadFocus { case shelf, play, more, gear }
     @State private var pf: PadFocus = .shelf
     @ObservedObject private var coord = CrowCoordinator.shared
+    @EnvironmentObject private var sharedModel: SharedModel
 
     /// The Home handles the pad itself (the accessibility-tree focus ring was unreliable on SwiftUI here).
     private var owns: Bool {
-        coord.controllerMode && !showSettings && detail == nil && !showDownloads && !coord.sideMenuOpen && store.message == nil
+        sharedModel.selectedTab == .crow && coord.controllerMode && !showSettings && detail == nil && !showDownloads && !coord.sideMenuOpen && store.message == nil
     }
 
     private func padAction(_ a: CrowPadAction) -> Bool {
@@ -70,6 +71,7 @@ struct CrowBigPictureHome: View {
             case .more: detail = selected
             case .gear: showSettings = true
             }
+        case .back: break // nothing to close on the Home root
         default: return false
         }
         return true

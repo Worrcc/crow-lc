@@ -309,6 +309,7 @@ final class CrowFocusEngine {
         currentLabel = n.label
         currentFrame = n.frame
         lostCount = 0
+        guard !suspended else { return } // the Home draws its own focus
         NotificationCenter.default.post(name: .crowFocusChanged, object: nil, userInfo: ["label": n.label])
         guard let window = appWindow() else { return }
         reveal(n, window: window)

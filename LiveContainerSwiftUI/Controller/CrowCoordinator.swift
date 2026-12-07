@@ -78,9 +78,9 @@ final class CrowCoordinator: ObservableObject {
 
     func handle(_ a: CrowPadAction) {
         let e = CrowFocusEngine.shared
-        if sharedModel?.selectedTab == .crow, !sideMenuOpen, let h = homeHandler, h(a) { _ = e.consumeFirstPress(); return }
         // first press after touch only reveals the ring
         if e.consumeFirstPress() { return }
+        if sharedModel?.selectedTab == .crow, !sideMenuOpen, let h = homeHandler, h(a) { _ = e.consumeFirstPress(); return }
         switch a {
         case .up: e.move(.up)
         case .down: e.move(.down)
