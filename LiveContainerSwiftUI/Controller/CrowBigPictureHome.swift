@@ -222,7 +222,7 @@ struct CrowBigPictureHome: View {
     }
 
     private func readBattery() {
-        guard let b = GCController.controllers().first?.battery else { battery = nil; return }
+        guard let b = (GCController.controllers().compactMap { $0.battery }.first(where: { $0.batteryState != .unknown }) ?? GCController.controllers().first?.battery) else { battery = nil; return }
         battery = (b.batteryLevel, b.batteryState == .charging || b.batteryState == .full)
     }
 
