@@ -235,6 +235,8 @@ struct CrowBigPictureHome: View {
 
     private func tile(_ item: CrowRowItem) -> some View {
         let isSel = item.id == selected?.id
+        // pad focus on Play / details / gear: only that control is highlighted, the tile just stays selected
+        let focused = isSel && (!owns || pf == .shelf)
         return Button {
             // touch: first tap selects, second opens; the pad has already selected it by focusing it
             if isSel { open(item) } else { withAnimation(.easeInOut(duration: 0.25)) { selectedID = item.id } }
@@ -242,19 +244,19 @@ struct CrowBigPictureHome: View {
             VStack(spacing: 8) {
                 icon(item, size: 76)
                     .overlay(RoundedRectangle(cornerRadius: 17, style: .continuous)
-                        .stroke(Color.white.opacity(isSel ? 0.9 : 0), lineWidth: 2.5))
+                        .stroke(Color.white.opacity(focused ? 0.9 : 0), lineWidth: 2.5))
                     .overlay(alignment: .topTrailing) { badge(item) }
-                    .scaleEffect(isSel ? 1.18 : 1)
-                    .shadow(color: .black.opacity(isSel ? 0.5 : 0), radius: 14, y: 6)
+                    .scaleEffect(focused ? 1.18 : 1)
+                    .shadow(color: .black.opacity(focused ? 0.5 : 0), radius: 14, y: 6)
                 Text(item.name).font(.system(size: 13, weight: .semibold)).foregroundColor(.white)
-                    .lineLimit(1).frame(width: 96).opacity(isSel ? 1 : 0)
-                    .padding(.top, isSel ? 8 : 0)
+                    .lineLimit(1).frame(width: 96).opacity(focused ? 1 : 0)
+                    .padding(.top, focused ? 8 : 0)
             }
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .accessibilityLabel(item.name)
-        .animation(.easeInOut(duration: 0.2), value: isSel)
+        .animation(.easeInOut(duration: 0.2), value: focused)
     }
 
     @ViewBuilder

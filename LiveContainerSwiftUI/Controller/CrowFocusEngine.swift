@@ -292,6 +292,8 @@ final class CrowFocusEngine {
         var ok = !t.isDisjoint(with: [.button, .link, .adjustable, .searchField, .keyboardKey])
         if let c = o as? UIControl { if !c.isEnabled { return }; ok = true }
         if o is UITextField || o is UITextView || o is UITableViewCell || o is UICollectionViewCell { ok = ok || !t.contains(.staticText) }
+        // unlabeled SwiftUI nodes are layout/decoration leftovers (the stray empty boxes in the ring): never targets
+        if !(o is UIControl), !(o is UITextField), !(o is UITextView), (o.accessibilityLabel ?? "").isEmpty, (o.accessibilityValue ?? "").isEmpty { return }
         guard ok, let f = frame(of: o, window: window), f.width >= 12, f.height >= 12 else { return }
         let visible = f.intersection(window.bounds)
         let onScreen = !visible.isNull && visible.width * visible.height >= f.width * f.height * 0.5
