@@ -1,59 +1,6 @@
 import SwiftUI
 
 @MainActor
-struct CrowHintBar: View {
-    @ObservedObject private var controller = CrowController.shared
-    @State private var targets = 0
-
-    var body: some View {
-        HStack(spacing: 18) {
-            hint(.confirm, "Select")
-            hint(.back, "Back")
-            hint(.menu, "Menu")
-            HStack(spacing: 6) {
-                glyph(.tabPrev)
-                glyph(.tabNext)
-                Text("Switch tab").font(.caption).foregroundColor(.crowDim)
-            }
-            Text("\(targets)").font(.system(size: 10)).foregroundColor(.crowDim.opacity(0.6)) // focus targets found (debug)
-        }
-        .onReceive(NotificationCenter.default.publisher(for: .crowFocusDebug)) { targets = ($0.userInfo?["count"] as? Int) ?? 0 }
-        .frame(maxWidth: .infinity, minHeight: 44)
-        .background(Color.crowPanel.opacity(0.92).ignoresSafeArea(edges: .bottom))
-        .accessibilityHidden(true) // decoration only: never a focus candidate
-    }
-
-    private func hint(_ value: CrowGlyph, _ title: String) -> some View {
-        HStack(spacing: 7) {
-            glyph(value)
-            Text(title).font(.caption).foregroundColor(.crowDim)
-        }
-    }
-
-    @ViewBuilder
-    private func glyph(_ value: CrowGlyph) -> some View {
-        let text = controller.label(value)
-        if value == .tabPrev || value == .tabNext {
-            Text(text)
-                .font(.system(size: 11, weight: .bold))
-                .foregroundColor(.crowText)
-                .frame(width: 29, height: 22)
-                .background(Color.crowCard)
-                .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
-                .accessibilityHidden(true)
-        } else {
-            Text(text)
-                .font(.system(size: 11, weight: .bold))
-                .foregroundColor(.crowText)
-                .frame(width: 22, height: 22)
-                .background(Color.crowCard)
-                .clipShape(Circle())
-                .accessibilityHidden(true)
-        }
-    }
-}
-
-@MainActor
 struct CrowSideMenu: View {
     @Binding var isOpen: Bool
     @ObservedObject var sharedModel: SharedModel
@@ -194,13 +141,6 @@ struct CrowControllerChrome: View {
         ZStack {
             CrowSideMenu(isOpen: $sideMenuOpen, sharedModel: sharedModel)
             CrowToast()
-            if controller.isConnected && controller.inputMode == .controller {
-                VStack {
-                    Spacer()
-                    CrowHintBar()
-                }
-                .allowsHitTesting(false)
-            }
         }
     }
 }

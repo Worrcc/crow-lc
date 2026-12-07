@@ -10,8 +10,6 @@ final class CrowCoordinator: ObservableObject {
     @Published var sideMenuOpen = false
     /// True while a pad is the active input: LCTabView hides CrowTabBar and reserves the hint bar's space.
     @Published var controllerMode = false
-    /// Height reserved at the bottom for CrowHintBar while the tab bar is hidden.
-    static let hintBarHeight: CGFloat = 44
     private static let sideMenuWidth: CGFloat = 340
 
     /// Set by the console Home: returns true when it consumed the action.
@@ -28,6 +26,7 @@ final class CrowCoordinator: ObservableObject {
         let pad = CrowController.shared
         let engine = CrowFocusEngine.shared
         pad.start()
+        engine.contextProvider = { [weak self] in "\(String(describing: self?.sharedModel?.selectedTab))" }
         pad.onAction = { [weak self] in self?.handle($0) }
         pad.onScroll = { engine.scroll($0) }
 

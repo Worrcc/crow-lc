@@ -139,8 +139,10 @@ final class CrowController: ObservableObject {
 
     private func updateAxes(_ controller: GCController) {
         guard controllers[ObjectIdentifier(controller)] != nil, let pad = controller.extendedGamepad else { return }
-        let x = pad.dpad.xAxis.value + (abs(pad.leftThumbstick.xAxis.value) >= 0.5 ? pad.leftThumbstick.xAxis.value : 0)
-        let y = pad.dpad.yAxis.value + (abs(pad.leftThumbstick.yAxis.value) >= 0.5 ? pad.leftThumbstick.yAxis.value : 0)
+        // hysteresis: engage at 0.5, hold until it falls under 0.3, so a stick near the edge doesn't flicker
+        let threshold: Float = navigationAction == nil ? 0.5 : 0.3
+        let x = pad.dpad.xAxis.value + (abs(pad.leftThumbstick.xAxis.value) >= threshold ? pad.leftThumbstick.xAxis.value : 0)
+        let y = pad.dpad.yAxis.value + (abs(pad.leftThumbstick.yAxis.value) >= threshold ? pad.leftThumbstick.yAxis.value : 0)
         let direction: CrowPadAction?
         if abs(x) > abs(y), abs(x) > 0 { direction = x < 0 ? .left : .right }
         else if abs(y) > 0 { direction = y < 0 ? .down : .up }

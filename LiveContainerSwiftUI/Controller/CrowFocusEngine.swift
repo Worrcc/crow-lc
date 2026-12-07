@@ -103,6 +103,17 @@ final class CrowFocusEngine {
     var frameFilter: CGRect? { didSet { if frameFilter != oldValue { focusInitialSoon() } } }
 
     private let ring = CrowFocusRing()
+    /// Names the current tab, so each tab/page remembers its own focused element.
+    var contextProvider: (() -> String)?
+    private var memory: [String: (label: String, frame: CGRect)] = [:]
+
+    private func screenKey() -> String {
+        let ctx = contextProvider?() ?? ""
+        guard let root = appWindow()?.rootViewController else { return ctx }
+        let top = topPresented(root) ?? root
+        let page: UIViewController = deepestNav(top)?.topViewController ?? top
+        return "\(ctx)|\(ObjectIdentifier(page).hashValue)"
+    }
     /// Set while a screen (the console Home) handles the pad itself: no ring, no accessibility walking.
     var suspended = false { didSet { if suspended { ring.hide() } else if active { currentObject = nil; focusInitialSoon() } } }
     private(set) var active = false
@@ -193,7 +204,6 @@ final class CrowFocusEngine {
         for n in out where !unique.contains(where: { abs($0.frame.midX - n.frame.midX) < 2 && abs($0.frame.midY - n.frame.midY) < 2 && abs($0.frame.width - n.frame.width) < 4 }) {
             unique.append(n)
         }
-        NotificationCenter.default.post(name: .crowFocusDebug, object: nil, userInfo: ["count": unique.count])
         return unique
     }
 
@@ -217,11 +227,9 @@ final class CrowFocusEngine {
         for s in v.subviews { walk(s, window: window, into: &out, depth: depth + 1) }
     }
 
-    /// A node can sit inside a view whose *ancestor* is invisible (SwiftUI .opacity(0) on a hidden tab) or covered:
-    /// walking down never sees that, so check the owning view's whole superview chain and, for real UIKit
-    /// views, that a touch at their centre would actually land on them.
-    private func reachable(_ o: NSObject, visibleFrame: CGRect, window: UIWindow) -> Bool {
-        var owner: UIView? = o as? UIView
+    /// The UIView that draws a node (the node itself, or the view its accessibility container chain ends in).
+    private func ownerView(_ o: NSObject) -> UIView? {
+        var owner = o as? UIView
         var container: Any? = o
         var hops = 0
         while owner == nil, hops < 12, let c = container as? NSObject {
@@ -229,12 +237,29 @@ final class CrowFocusEngine {
             owner = container as? UIView
             hops += 1
         }
+        return owner
+    }
+
+    /// True when the view sits inside a scroll view that can scroll (so off-screen siblings are reachable by scrolling).
+    private func inScrollable(_ owner: UIView?) -> Bool {
+        var v = owner
+        while let x = v {
+            if let s = x as? UIScrollView, s.isScrollEnabled, canScroll(s, vertical: true) || canScroll(s, vertical: false) { return true }
+            v = x.superview
+        }
+        return false
+    }
+
+    /// A node can sit inside a view whose *ancestor* is invisible (SwiftUI .opacity(0) on a hidden tab) or covered:
+    /// walking down never sees that, so check the owner's whole superview chain and, for on-screen real UIKit
+    /// views, that a touch at their centre would actually land on them.
+    private func reachable(_ o: NSObject, owner: UIView?, visibleFrame: CGRect, window: UIWindow, onScreen: Bool) -> Bool {
         var v = owner
         while let x = v {
             if x.isHidden || x.alpha < 0.05 || x.layer.opacity < 0.05 { return false }
             v = x.superview
         }
-        if let view = o as? UIView {
+        if onScreen, let view = o as? UIView {
             let p = CGPoint(x: visibleFrame.midX, y: visibleFrame.midY)
             guard let hit = window.hitTest(p, with: nil), hit === view || hit.isDescendant(of: view) else { return false }
         }
@@ -249,11 +274,12 @@ final class CrowFocusEngine {
         if o is UITextField || o is UITextView || o is UITableViewCell || o is UICollectionViewCell { ok = ok || !t.contains(.staticText) }
         guard ok, let f = frame(of: o, window: window), f.width >= 12, f.height >= 12 else { return }
         let visible = f.intersection(window.bounds)
-        guard !visible.isNull, visible.width * visible.height >= f.width * f.height * 0.5 else { return }
-        // under the hint bar / home indicator is not reachable
-        guard f.midY < window.bounds.maxY - window.safeAreaInsets.bottom - CrowCoordinator.hintBarHeight + 1 || frameFilter != nil else { return }
+        let onScreen = !visible.isNull && visible.width * visible.height >= f.width * f.height * 0.5
+        let owner = ownerView(o)
+        // off-screen elements inside a scrolling list still count: moving to one scrolls it into view
+        if !onScreen && (frameFilter != nil || !inScrollable(owner)) { return }
         if let filter = frameFilter, !filter.contains(CGPoint(x: f.midX, y: f.midY)) { return }
-        guard reachable(o, visibleFrame: visible, window: window) else { return }
+        guard reachable(o, owner: owner, visibleFrame: visible, window: window, onScreen: onScreen) else { return }
         out.append(CrowNode(object: o, frame: f, label: o.accessibilityLabel ?? "", traits: t))
     }
 
@@ -270,8 +296,14 @@ final class CrowFocusEngine {
     private func initial(_ ns: [CrowNode]) -> CrowNode? {
         guard let window = appWindow() else { return ns.first }
         if frameFilter != nil, let sel = ns.first(where: { $0.traits.contains(.selected) }) { return sel }
+        // coming back to a screen: the element you left
+        if frameFilter == nil, let m = memory[screenKey()],
+           let hit = ns.filter({ $0.label == m.label }).min(by: { hypot($0.frame.midX - m.frame.midX, $0.frame.midY - m.frame.midY) < hypot($1.frame.midX - m.frame.midX, $1.frame.midY - m.frame.midY) }) { return hit }
         let h = window.bounds.height
-        let body = ns.filter { $0.frame.midY < h * 0.88 }
+        let body = ns.filter { $0.frame.midY < h * 0.88 && $0.frame.midY > 0 }
+        // a pushed page opens on its main action (the biggest button), not on the back arrow
+        if frameFilter == nil, let root = window.rootViewController, deepestNav(topPresented(root) ?? root) != nil,
+           let big = body.max(by: { $0.frame.width * $0.frame.height < $1.frame.width * $1.frame.height }) { return big }
         return (body.isEmpty ? ns : body).min { a, b in
             let ra = (a.frame.minY / 30).rounded(), rb = (b.frame.minY / 30).rounded()
             return ra != rb ? ra < rb : a.frame.minX < b.frame.minX
@@ -309,6 +341,10 @@ final class CrowFocusEngine {
         currentLabel = n.label
         currentFrame = n.frame
         lostCount = 0
+        if frameFilter == nil, !n.label.isEmpty {
+            if memory.count > 60 { memory.removeAll() }
+            memory[screenKey()] = (n.label, n.frame)
+        }
         guard !suspended else { return } // the Home draws its own focus
         NotificationCenter.default.post(name: .crowFocusChanged, object: nil, userInfo: ["label": n.label])
         guard let window = appWindow() else { return }
@@ -455,7 +491,7 @@ final class CrowFocusEngine {
 
     /// Keep the focused element on screen inside every scroll view that holds it.
     private func reveal(_ n: CrowNode, window: UIWindow) {
-        var v: UIView? = window.hitTest(CGPoint(x: n.frame.midX, y: n.frame.midY), with: nil)
+        var v: UIView? = ownerView(n.object) ?? window.hitTest(CGPoint(x: n.frame.midX, y: n.frame.midY), with: nil)
         while let x = v {
             if let s = x as? UIScrollView, s.isScrollEnabled, canScroll(s, vertical: true) || canScroll(s, vertical: false) {
                 s.scrollRectToVisible(s.convert(n.frame, from: window).insetBy(dx: -24, dy: -24), animated: true)
@@ -516,7 +552,5 @@ final class CrowFocusEngine {
 
 extension Notification.Name {
     /// Posted whenever the focus ring lands on an element; userInfo["label"] is its accessibility label.
-    /// Temporary on-screen diagnostics (hint bar): number of focus targets found.
-    static let crowFocusDebug = Notification.Name("crowFocusDebug")
     static let crowFocusChanged = Notification.Name("crowFocusChanged")
 }

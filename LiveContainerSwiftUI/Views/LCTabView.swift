@@ -56,10 +56,8 @@ struct LCTabView: View {
         }
         .safeAreaInset(edge: .bottom, spacing: 0) {
             // Library keeps its own CrowDownloadBar inset; this sits below it
-            if crowCoordinator.controllerMode {
-                // controller mode: LB/RB and the side menu replace the tab bar; the hint bar overlay owns this strip
-                Color.clear.frame(height: CrowCoordinator.hintBarHeight)
-            } else {
+            // controller mode: LB/RB and the side menu replace the tab bar
+            if !crowCoordinator.controllerMode {
                 CrowTabBar(selection: Binding(get: { shownTab }, set: { tab in
                     shownTab = tab
                     sharedModel.selectedTab = tab
