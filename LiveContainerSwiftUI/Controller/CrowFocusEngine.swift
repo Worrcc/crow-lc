@@ -332,6 +332,9 @@ final class CrowFocusEngine {
         }
     }
 
+    /// distance from a point to a candidate's extent on the cross axis (0 inside): wide buttons like Play are not penalised for their centre being far away
+    private func span(_ p: CGFloat, _ lo: CGFloat, _ hi: CGFloat) -> CGFloat { p < lo ? lo - p : (p > hi ? p - hi : 0) }
+
     private func best(from c: CGRect, _ dir: CrowDir, in ns: [CrowNode], excluding: CrowNode?) -> CrowNode? {
         var bestNode: CrowNode?
         var bestScore = CGFloat.greatestFiniteMagnitude
@@ -341,13 +344,13 @@ final class CrowFocusEngine {
             let along: CGFloat, cross: CGFloat, overlaps: Bool, gap: CGFloat
             switch dir {
             case .right: along = f.midX - c.midX; gap = f.minX - c.maxX
-                cross = abs(f.midY - c.midY); overlaps = f.minY < c.maxY && f.maxY > c.minY
+                cross = span(c.midY, f.minY, f.maxY); overlaps = f.minY < c.maxY && f.maxY > c.minY
             case .left: along = c.midX - f.midX; gap = c.minX - f.maxX
-                cross = abs(f.midY - c.midY); overlaps = f.minY < c.maxY && f.maxY > c.minY
+                cross = span(c.midY, f.minY, f.maxY); overlaps = f.minY < c.maxY && f.maxY > c.minY
             case .down: along = f.midY - c.midY; gap = f.minY - c.maxY
-                cross = abs(f.midX - c.midX); overlaps = f.minX < c.maxX && f.maxX > c.minX
+                cross = span(c.midX, f.minX, f.maxX); overlaps = f.minX < c.maxX && f.maxX > c.minX
             case .up: along = c.midY - f.midY; gap = c.minY - f.maxY
-                cross = abs(f.midX - c.midX); overlaps = f.minX < c.maxX && f.maxX > c.minX
+                cross = span(c.midX, f.minX, f.maxX); overlaps = f.minX < c.maxX && f.maxX > c.minX
             }
             guard along > 2 else { continue }
             let score = max(0, gap) + along * 0.25 + cross * (overlaps ? 1.0 : 3.0)
