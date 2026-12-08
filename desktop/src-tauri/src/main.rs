@@ -25,6 +25,8 @@ struct AppSync {
     path: Option<String>,
     /// For an app installed outside Crow: program and arguments to start it (empty = no Play).
     launch: String,
+    /// Saved sets of enabled mods (iOS "mod setups").
+    mod_setups: Vec<crow_core::mods::ModSetup>,
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
@@ -143,6 +145,7 @@ fn changed(app: &AppHandle) {
 fn state(st: S) -> Value {
     let g = st.inner.lock().unwrap();
     let db = InstallDb::load(&crow_core::crow_dir());
+    let times = crow_core::playtime::load(&crow_core::crow_dir());
     let apps: Vec<Value> = g
         .manifest
         .as_ref()
@@ -165,6 +168,7 @@ fn state(st: S) -> Value {
                         "savePath": root.map(|p| p.display().to_string()),
                         "sync": sync,
                         "badge": g.badges.get(&a.id),
+                        "playtime": times.get(&a.id),
                     })
                 })
                 .collect()
@@ -275,7 +279,12 @@ fn play(app: AppHandle, st: S, id: String, approve: Option<Vec<String>>) -> Resu
         };
         match child {
             Ok(mut child) => {
+                let dir = crow_core::crow_dir();
+                let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs());
+                let _ = crow_core::playtime::launched(&dir, &id, now);
+                let started = std::time::Instant::now();
                 let _ = child.wait();
+                let _ = crow_core::playtime::finished(&dir, &id, started.elapsed().as_secs());
                 st.inner.lock().unwrap().running.remove(&id);
                 changed(&app);
                 run_sync(&app, Some(vec![id]), None);
@@ -672,6 +681,103 @@ async fn with_engine<T: Send + 'static>(app: AppHandle, app_id: String, f: impl 
     .map_err(|e| e.to_string())?
 }
 
+// ------------------------------------------------------------------ mods
+
+fn mods_dir(st: &S, id: &str) -> Result<PathBuf, String> {
+    let a = find_app(st, id)?;
+    let t = a.mods.as_ref().and_then(|m| m.paths.get(manifest::platform())).ok_or("This app has no mods folder on this system")?;
+    crow_core::mods::root(t).ok_or_else(|| "Bad mods folder".to_string())
+}
+
+fn mods_view(st: &S, id: &str) -> Result<Value, String> {
+    let dir = mods_dir(st, id)?;
+    let setups = st.inner.lock().unwrap().settings.sync.apps.get(id).map(|a| a.mod_setups.clone()).unwrap_or_default();
+    Ok(json!({"dir": dir.display().to_string(), "exists": dir.is_dir(), "mods": crow_core::mods::list(&dir), "setups": setups}))
+}
+
+fn with_setups(app: &AppHandle, st: &S, id: &str, f: impl FnOnce(&mut Vec<crow_core::mods::ModSetup>) -> Result<(), String>) -> Result<(), String> {
+    let mut g = st.inner.lock().unwrap();
+    f(&mut g.settings.sync.apps.entry(id.to_string()).or_default().mod_setups)?;
+    g.settings.save()?;
+    drop(g);
+    changed(app);
+    Ok(())
+}
+
+#[tauri::command]
+fn mods_list(st: S, id: String) -> Result<Value, String> {
+    mods_view(&st, &id)
+}
+
+#[tauri::command]
+fn mods_toggle(st: S, id: String, name: String, on: bool) -> Result<Value, String> {
+    crow_core::mods::set_enabled(&mods_dir(&st, &id)?, &name, on)?;
+    mods_view(&st, &id)
+}
+
+#[tauri::command]
+fn mods_delete(st: S, id: String, name: String) -> Result<Value, String> {
+    crow_core::mods::delete(&mods_dir(&st, &id)?, &name)?;
+    mods_view(&st, &id)
+}
+
+/// `path` is a `.zip` (installs its `.hmod` files) or a single mod file.
+#[tauri::command]
+fn mods_import(st: S, id: String, path: String) -> Result<Value, String> {
+    let dir = mods_dir(&st, &id)?;
+    let p = PathBuf::from(path.trim());
+    if p.extension().and_then(|e| e.to_str()).is_some_and(|e| e.eq_ignore_ascii_case("zip")) {
+        crow_core::mods::import_zip(&dir, &p)?;
+    } else {
+        crow_core::mods::import_file(&dir, &p)?;
+    }
+    mods_view(&st, &id)
+}
+
+#[tauri::command]
+fn mods_open_folder(st: S, id: String) -> Result<(), String> {
+    let dir = mods_dir(&st, &id)?;
+    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    let opener = if cfg!(windows) { "explorer" } else if cfg!(target_os = "macos") { "open" } else { "xdg-open" };
+    let mut child = std::process::Command::new(opener).arg(&dir).spawn().map_err(|e| format!("Could not open the folder: {e}"))?;
+    std::thread::spawn(move || child.wait());
+    Ok(())
+}
+
+/// Saves the currently enabled mods as a setup named `name` (same name replaces).
+#[tauri::command]
+fn mods_save_setup(app: AppHandle, st: S, id: String, name: String) -> Result<Value, String> {
+    let name = name.trim().to_string();
+    if name.is_empty() {
+        return Err("Give the setup a name".into());
+    }
+    let mods = crow_core::mods::enabled_set(&mods_dir(&st, &id)?);
+    with_setups(&app, &st, &id, |v| {
+        match v.iter_mut().find(|s| s.name == name) {
+            Some(s) => s.mods = mods,
+            None => v.push(crow_core::mods::ModSetup { id: uuid::Uuid::new_v4().to_string(), name, mods }),
+        }
+        Ok(())
+    })?;
+    mods_view(&st, &id)
+}
+
+#[tauri::command]
+fn mods_apply_setup(st: S, id: String, setup: String) -> Result<Value, String> {
+    let mods = st.inner.lock().unwrap().settings.sync.apps.get(&id).and_then(|a| a.mod_setups.iter().find(|s| s.id == setup).map(|s| s.mods.clone())).ok_or("No such setup")?;
+    crow_core::mods::apply_set(&mods_dir(&st, &id)?, &mods)?;
+    mods_view(&st, &id)
+}
+
+#[tauri::command]
+fn mods_delete_setup(app: AppHandle, st: S, id: String, setup: String) -> Result<Value, String> {
+    with_setups(&app, &st, &id, |v| {
+        v.retain(|s| s.id != setup);
+        Ok(())
+    })?;
+    mods_view(&st, &id)
+}
+
 fn main() {
     let settings = Settings::load();
     let _ = settings.save();
@@ -703,7 +809,15 @@ fn main() {
             resolve,
             older_versions,
             restore,
-            unpin
+            unpin,
+            mods_list,
+            mods_toggle,
+            mods_delete,
+            mods_import,
+            mods_open_folder,
+            mods_save_setup,
+            mods_apply_setup,
+            mods_delete_setup
         ])
         .run(tauri::generate_context!())
         .expect("error while running Crow");

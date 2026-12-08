@@ -35,6 +35,13 @@
           "windows": "{data}/horizon/saves",
           "macos": "{data}/horizon/saves"
         }
+      },
+      "mods": {
+        "paths": {
+          "linux": "{data}/horizon/mods",
+          "windows": "{data}/horizon/mods",
+          "macos": "{data}/horizon/mods"
+        }
       }
     },
     {

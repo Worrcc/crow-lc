@@ -43,6 +43,15 @@ pub struct App {
     pub desktop: BTreeMap<String, DesktopBuild>,
     #[serde(default)]
     pub saves: Option<Saves>,
+    /// Desktop extension: where this app keeps mods (`paths.<platform>`, like `saves.paths`).
+    #[serde(default)]
+    pub mods: Option<ModsDir>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ModsDir {
+    #[serde(default)]
+    pub paths: BTreeMap<String, String>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

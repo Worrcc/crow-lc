@@ -1,8 +1,9 @@
 // Sample backend for previewing the UI in a plain browser (open ui/index.html). Unused inside Crow.
 'use strict';
 (() => {
-  const icon = 'https://raw.githubusercontent.com/Worrcc/crow-lc/main/assets/testapp-icon.png';
-  const horizon = { id: 'minecraft-horizon', name: 'Minecraft Horizon', developer: 'Worrcc', summary: 'Minecraft 26.3, rewritten in Rust.', description: 'Rust rewrite of Minecraft Java 26.3.', version: '0.2.0.95', build: 95, changelog: 'Build 95.', icon: 'https://raw.githubusercontent.com/Worrcc/Horizon-iOS-worc/ios-95/ios/App/Icons/AppIcon-1024.png', desktop: {}, saves: {} };
+  const svg = (a, b, t) => 'data:image/svg+xml,' + encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256"><defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="${a}"/><stop offset="1" stop-color="${b}"/></linearGradient></defs><rect width="256" height="256" fill="url(#g)"/><text x="128" y="165" font-size="110" text-anchor="middle" fill="#fff" font-family="sans-serif" font-weight="700">${t}</text></svg>`);
+  const icon = svg('#3fae5b', '#1d5c8a', 'M');
+  const horizon = { id: 'minecraft-horizon', name: 'Minecraft Horizon', developer: 'Worrcc', summary: 'Minecraft 26.3, rewritten in Rust.', description: 'Rust rewrite of Minecraft Java 26.3.', version: '0.2.0.95', build: 95, changelog: 'Build 95.', icon: svg('#c0762b', '#4a2c17', 'H'), desktop: {}, saves: {}, mods: { paths: { linux: 'x', windows: 'x', macos: 'x' } } };
   const test = { id: 'crow-test-app', name: 'Crow Test App', developer: 'Worrcc', summary: 'A tiny test app for Crow.', description: 'Exists only to test Crow.', version: '1.0.1', build: 2, changelog: 'Test build 1.0.1 (2)', icon, desktop: { linux: {} }, saves: {} };
   const other = { id: 'ios-only', name: 'Sample Tracker', developer: 'Worrcc', summary: 'Small habits. Steady progress.', version: '1.4.2', build: 3, icon, desktop: {} };
   const conflict = { stream: 'w-189e1656179a6b48', name: 'New World (1)', remoteRevision: 'r2', this: { device: 'Linux PC', time: '2026-11-27T18:00:00Z', size: 60011520, build: '0.2.0.91' }, other: { device: "Worc's iPhone", time: '2026-11-27T18:04:11Z', size: 61833216, build: '0.2.0.95' } };
@@ -10,7 +11,7 @@
     platform: 'linux', source: 'remote', manifestError: null, hasKeys: true, download: null,
     settings: { manifestUrl: 'https://raw.githubusercontent.com/Worrcc/crow-lc/main/apps.json', sync: { deviceName: 'Linux PC', deviceId: 'x', enabled: true, apps: {} } },
     apps: [
-      { app: horizon, status: 'unavailable', installed: null, running: false, hasSaves: true, syncable: true, savePath: '/home/you/.local/share/horizon/saves', sync: { enabled: false, launch: '' }, badge: null },
+      { app: horizon, playtime: { seconds: 15120, launches: 9, lastPlayed: 1796000000 }, status: 'unavailable', installed: null, running: false, hasSaves: true, syncable: true, savePath: '/home/you/.local/share/horizon/saves', sync: { enabled: false, launch: '' }, badge: null },
       { app: test, status: 'installed', installed: { version: '1.0.1', build: 2 }, running: false, hasSaves: true, syncable: true, savePath: '/home/you/crow-test-saves', sync: { enabled: true, launch: '' }, badge: { state: 'synced', text: 'Synced 18:04' } },
       { app: other, status: 'unavailable', installed: null, running: false, hasSaves: false, sync: {}, badge: null },
     ],
@@ -46,6 +47,16 @@
             if (done >= total) clearInterval(t);
           }, 300);
           return null;
+        }
+        if (cmd.startsWith('mods_')) {
+          const m = (window.__mockMods = window.__mockMods || { mods: [{ name: 'coords_hud.hmod', enabled: true, size: 20480 }, { name: 'minimap.hmod', enabled: false, size: 51200 }], setups: [] });
+          if (cmd === 'mods_toggle') m.mods.find((d) => d.name === args.name).enabled = args.on;
+          if (cmd === 'mods_delete') m.mods = m.mods.filter((d) => d.name !== args.name);
+          if (cmd === 'mods_import') m.mods.push({ name: args.path.split('/').pop(), enabled: true, size: 1000 });
+          if (cmd === 'mods_save_setup') m.setups.push({ id: 's' + m.setups.length, name: args.name, mods: m.mods.filter((d) => d.enabled).map((d) => d.name) });
+          if (cmd === 'mods_apply_setup') { const t = m.setups.find((s) => s.id === args.setup); m.mods.forEach((d) => (d.enabled = t.mods.includes(d.name))); }
+          if (cmd === 'mods_delete_setup') m.setups = m.setups.filter((s) => s.id !== args.setup);
+          return { dir: '~/.local/share/horizon/mods', exists: true, ...JSON.parse(JSON.stringify(m)) };
         }
         if (cmd === 'older_versions') return [];
         return null;

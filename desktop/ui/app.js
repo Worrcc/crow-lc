@@ -39,14 +39,14 @@ async function call(cmd, args) {
 async function refresh() {
   S = await invoke('state');
   render();
-  if (route.name === 'app') await loadWorlds(route.id);
+  if (route.name === 'app') { await loadWorlds(route.id); await loadMods(route.id); }
 }
 
-function go(name, id) {
-  route = { name, id };
+function go(name, id, scroll) {
+  route = { name, id, scroll };
   $('#view').scrollTop = 0;
   render();
-  if (name === 'app') loadWorlds(id);
+  if (name === 'app') { loadWorlds(id); loadMods(id); }
 }
 
 async function loadWorlds(id) {
@@ -92,7 +92,7 @@ async function executeSync(preview) {
 // ---------------------------------------------------------------- pieces
 
 function icon(a, cls = 'app-icon') {
-  return a.icon ? `<img class="${cls}" src="${esc(a.icon)}" alt="">` : `<div class="${cls}"></div>`;
+  return a.icon ? `<img class="${cls}" src="${esc(a.icon)}" alt="">` : `<div class="${cls} noicon">${esc((a.name || '?')[0].toUpperCase())}</div>`;
 }
 
 function statusPill(x) {
@@ -151,6 +151,123 @@ function card(x) {
   </div>`;
 }
 
+// ---------------------------------------------------------------- Big Picture (port of CrowBigPictureHome)
+
+let bpSel = null, bpFocus = 'shelf';
+
+const hasMods = (x) => !!x.app.mods?.paths?.[S.platform];
+
+function playtimeText(p) {
+  const s = p?.seconds || 0;
+  if (s < 60) return 'Not played';
+  const m = Math.floor(s / 60);
+  return m < 60 ? `${m} min` : `${(s / 3600).toFixed(1)} hrs`;
+}
+
+function bpItems() {
+  const mine = S.apps.filter((x) => x.status === 'installed' || x.status === 'updateAvailable' || (x.syncable && !x.app.desktop?.[S.platform]));
+  mine.sort((a, b) => (b.playtime?.seconds || 0) - (a.playtime?.seconds || 0));
+  return mine.concat(S.apps.filter((x) => !mine.includes(x)));
+}
+
+function bigPicture() {
+  const items = bpItems();
+  const sel = items.find((x) => x.app.id === bpSel) || items[0];
+  const f = (k) => (bpFocus === k ? ' ring' : '');
+  const clock = new Date().toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+  const top = `<div class="bp-top"><h1>Games</h1><span class="grow"></span><span class="bp-clock">${esc(clock)}</span>
+    <button class="bp-round${f('gear')}" data-go="settings" aria-label="Settings">⚙</button>
+    <button class="bp-round" data-go="library" aria-label="Exit Big Picture" title="Exit Big Picture (Esc)">✕</button></div>`;
+  if (!sel) return `<div class="bp">${top}<div class="bp-empty">No games yet. Check the app list URL in Settings.</div></div>`;
+  const a = sel.app;
+  const mark = (x) => x.status === 'updateAvailable' ? '<i class="bp-dot"></i>' : x.status === 'notInstalled' ? '<i class="bp-dl">↓</i>' : '';
+  const shelf = items.map((x) => `<button class="bp-tile${x.app.id === sel.app.id ? ' sel' : ''}${x.app.id === sel.app.id && bpFocus === 'shelf' ? ' ring' : ''}${x.status === 'notInstalled' ? ' dim' : ''}" data-bp="${esc(x.app.id)}" aria-label="${esc(x.app.name)}">
+      ${icon(x.app, 'bp-icon')}${mark(x)}<span>${esc(x.app.name)}</span></button>`).join('');
+  const chips = [['Playtime', (x) => playtimeText(x.playtime)], ['Version', x => x.installed ? x.installed.version : a.version], ['Size', () => (a.size ? mb(a.size) : '')], ['Status', (x) => ({ installed: 'Installed', updateAvailable: 'Update available', notInstalled: 'Not installed' }[x.status] || 'Not on ' + (PLATFORM[S.platform] || S.platform))]]
+    .map(([k, v]) => [k, v(sel)]).filter(([, v]) => v)
+    .map(([k, v]) => `<div class="bp-chip"><small>${k}</small><b>${esc(v)}</b></div>`).join('');
+  const act = bpAction(sel);
+  return `<div class="bp">
+    <div class="bp-bg">${a.icon ? `<img src="${esc(a.icon)}" alt="">` : ''}</div>
+    ${a.icon ? `<img class="bp-hero" src="${esc(a.icon)}" alt="">` : ''}
+    ${top}
+    <div class="bp-shelf">${shelf}</div>
+    <div class="bp-panel"><h2>${esc(a.name)}</h2>${a.summary ? `<p>${esc(a.summary)}</p>` : ''}
+      <div class="bp-actions"><button class="bp-play${f('play')}" data-bp-act="primary" ${act.off ? 'disabled' : ''}>${act.icon} ${esc(act.text)}</button>
+        ${hasMods(sel) ? `<button class="bp-mods${f('mods')}" data-bp-act="mods">Mods</button>` : ''}
+        <button class="bp-round${f('more')}" data-bp-act="more" aria-label="Details for ${esc(a.name)}">⋯</button></div>
+      <div class="bp-chips">${chips}</div></div></div>`;
+}
+
+// the button after Play: Mods when the game has them, else the details button
+const bpRow = (x) => ['play', hasMods(x) ? 'mods' : 'more', 'more'];
+
+function bpAction(x) {
+  if (dl && dl.id === x.app.id) return { text: 'Installing…', icon: '', off: true };
+  if (x.running) return { text: 'Running', icon: '', off: true };
+  if (x.status === 'installed' || (x.syncable && !x.app.desktop?.[S.platform] && x.sync.launch?.trim())) return { text: 'Play', icon: '▶', kind: 'play' };
+  if (x.status === 'updateAvailable') return { text: 'Update', icon: '↓', kind: 'install' };
+  if (x.status === 'notInstalled') return { text: 'Install', icon: '↓', kind: 'install' };
+  return { text: 'Not on ' + (PLATFORM[S.platform] || S.platform), icon: '', off: true };
+}
+
+function bpDo(kind) {
+  const items = bpItems();
+  const x = items.find((i) => i.app.id === bpSel) || items[0];
+  if (!x) return;
+  if (kind === 'mods') return go('app', x.app.id, 'mods');
+  const k = kind === 'more' ? 'more' : bpAction(x).kind;
+  if (k === 'play') requestSync(x.app.id, null, true);
+  else if (k === 'install') call('install_app', { id: x.app.id });
+  else go('app', x.app.id);
+}
+
+// Keys and pad share this: left/right move on the shelf, down/up change zone, confirm acts, back leaves.
+function bpInput(a) {
+  const items = bpItems();
+  if (!items.length) { if (a === 'back') go('library'); return; }
+  const i = Math.max(0, items.findIndex((x) => x.app.id === bpSel));
+  const move = (d) => { if (items[i + d]) bpSel = items[i + d].app.id; };
+  if (a === 'left' || a === 'right') {
+    const d = a === 'right' ? 1 : -1;
+    if (bpFocus === 'shelf') move(d);
+    else if (d > 0) bpFocus = bpFocus === 'play' ? bpRow(items[i])[1] : bpFocus === 'mods' ? 'more' : bpFocus;
+    else bpFocus = bpFocus === 'more' ? bpRow(items[i])[1] === 'mods' ? 'mods' : 'play' : bpFocus === 'mods' ? 'play' : bpFocus;
+  } else if (a === 'down') bpFocus = bpFocus === 'gear' ? 'shelf' : bpFocus === 'shelf' ? 'play' : bpFocus;
+  else if (a === 'up') bpFocus = ['play', 'mods', 'more'].includes(bpFocus) ? 'shelf' : bpFocus === 'shelf' ? 'gear' : bpFocus;
+  else if (a === 'confirm') {
+    if (bpFocus === 'gear') return go('settings');
+    return bpDo(bpFocus === 'more' ? 'more' : bpFocus === 'mods' ? 'mods' : 'primary');
+  } else if (a === 'back') return go('library');
+  render();
+  document.querySelector('.bp-tile.sel')?.scrollIntoView({ inline: 'center', block: 'nearest', behavior: 'smooth' });
+}
+
+document.addEventListener('keydown', (ev) => {
+  if (route.name !== 'big' || ev.target.tagName === 'INPUT') return;
+  const a = { ArrowLeft: 'left', ArrowRight: 'right', ArrowUp: 'up', ArrowDown: 'down', Enter: 'confirm', Escape: 'back' }[ev.key];
+  if (a) { ev.preventDefault(); bpInput(a); }
+});
+
+// Gamepad: D-pad or left stick, A = confirm, B = back (standard mapping), edge-triggered.
+(() => {
+  let prev = {};
+  const tickPad = () => {
+    const pad = route.name === 'big' && (navigator.getGamepads ? [...navigator.getGamepads()].find(Boolean) : null);
+    if (pad) {
+      const b = (i) => !!pad.buttons[i]?.pressed;
+      const ax = pad.axes[0] || 0, ay = pad.axes[1] || 0;
+      const now = { left: b(14) || ax < -0.5, right: b(15) || ax > 0.5, up: b(12) || ay < -0.5, down: b(13) || ay > 0.5, confirm: b(0), back: b(1) };
+      for (const k of Object.keys(now)) if (now[k] && !prev[k]) bpInput(k);
+      prev = now;
+    }
+    requestAnimationFrame(tickPad);
+  };
+  requestAnimationFrame(tickPad);
+})();
+
+setInterval(() => { if (route.name === 'big') render(); }, 30000); // the clock
+
 function section(title, items) {
   if (!items.length) return '';
   return `<div class="section"><h2>${title}</h2><span class="count">${items.length}</span></div><div class="grid">${items.map(card).join('')}</div>`;
@@ -178,6 +295,7 @@ function appPage(id) {
   const info = [
     ['Version', a.version],
     ['Installed', x.installed ? x.installed.version : '—'],
+    ['Playtime', playtimeText(x.playtime)],
     ['Developer', a.developer || '—'],
     ['Available for', Object.keys(a.desktop || {}).map((p) => PLATFORM[p] || p).join(', ') || 'iOS only'],
   ];
@@ -194,8 +312,39 @@ function appPage(id) {
       ${what}
     </div>
     ${a.description ? `<div class="card pad mt"><h3>About</h3><div class="pre">${esc(a.description)}</div></div>` : ''}
+    ${x.app.mods?.paths?.[S.platform] ? modsCard(x) : ''}
     ${x.syncable ? savesCard(x) : ''}
   </div>`;
+}
+
+const mods = {};
+
+async function loadMods(id) {
+  if (!S.apps.find((x) => x.app.id === id)?.app.mods?.paths?.[S.platform]) return;
+  try { mods[id] = await invoke('mods_list', { id }); }
+  catch (e) { mods[id] = { error: String(e), mods: [], setups: [] }; }
+  if (route.name === 'app' && route.id === id) {
+    render();
+    if (route.scroll === 'mods') { route.scroll = null; $('#mods-card')?.scrollIntoView({ block: 'start' }); }
+  }
+}
+
+function modsCard(x) {
+  const id = esc(x.app.id);
+  const m = mods[x.app.id];
+  const body = !m ? '<p class="muted">Looking for mods…</p>'
+    : m.error ? `<p class="muted">${esc(m.error)}</p>`
+    : `${m.mods.length ? m.mods.map((d) => `<div class="rowline"><div class="grow"><b>${esc(d.name)}</b><div class="muted small">${mb(d.size)}</div></div>
+        <label class="switch"><input type="checkbox" data-act="modtoggle" data-id="${id}" data-name="${esc(d.name)}" ${d.enabled ? 'checked' : ''} aria-label="Enable ${esc(d.name)}"><span></span></label>
+        <button class="btn plain" data-act="moddelete" data-id="${id}" data-name="${esc(d.name)}">Delete</button></div>`).join('') : `<p class="muted">${m.exists ? 'No mods installed' : 'No mods folder yet. Import one to create it.'}</p>`}
+      ${m.setups.length ? `<div class="rowline"><div class="grow"><b>Setups</b></div></div>${m.setups.map((t) => `<div class="rowline"><div class="grow">${esc(t.name)} <span class="muted small">${t.mods.length} mod${t.mods.length === 1 ? '' : 's'}</span></div>
+        <button class="btn tinted" data-act="modapply" data-id="${id}" data-setup="${esc(t.id)}">Apply</button>
+        <button class="btn plain" data-act="modsetupdel" data-id="${id}" data-setup="${esc(t.id)}">Delete</button></div>`).join('')}` : ''}
+      <div class="field"><label for="mod-import">Import a .hmod, or a .zip of them (full path)</label><input id="mod-import" type="text" spellcheck="false" placeholder="/path/to/pack.zip"></div>
+      <div class="field"><label for="mod-setup-name">Save enabled mods as a setup</label><input id="mod-setup-name" type="text" spellcheck="false" placeholder="Setup name"></div>
+      <div class="choices"><button class="btn tinted" data-act="modimport" data-id="${id}">Import</button><button class="btn plain" data-act="modsetupsave" data-id="${id}">Save setup</button><button class="btn plain" data-act="modsopen" data-id="${id}">Open mods folder</button></div>
+      <p class="muted small">Folder: ${esc(m.dir)}</p>`;
+  return `<div class="card pad mt" id="mods-card"><h3>Mods</h3>${body}</div>`;
 }
 
 function savesCard(x) {
@@ -343,10 +492,11 @@ function renderModal() {
 
 function render() {
   if (!S) return;
+  document.body.classList.toggle('big', route.name === 'big');
   document.querySelectorAll('[data-go]').forEach((b) => b.classList.toggle('on', b.dataset.go === route.name && !b.classList.contains('back')));
   // keep typed values in Settings while background events re-render
   if (['settings', 'app'].includes(route.name) && document.activeElement && document.activeElement.tagName === 'INPUT') { renderBar(); renderModal(); return; }
-  $('#view').innerHTML = route.name === 'app' ? appPage(route.id) : route.name === 'downloads' ? downloads() : route.name === 'settings' ? settings() : library();
+  $('#view').innerHTML = route.name === 'app' ? appPage(route.id) : route.name === 'big' ? bigPicture() : route.name === 'downloads' ? downloads() : route.name === 'settings' ? settings() : library();
   renderBar();
   renderModal();
 }
@@ -360,6 +510,10 @@ document.addEventListener('click', async (ev) => {
   if (g) { ev.preventDefault(); go(g.dataset.go); return; }
   const b = ev.target.closest('[data-act]');
   const open = ev.target.closest('[data-open]');
+  const tile = ev.target.closest('[data-bp]');
+  if (tile) { if (bpSel === tile.dataset.bp) bpDo('primary'); else { bpSel = tile.dataset.bp; bpFocus = 'shelf'; render(); } return; }
+  const pa = ev.target.closest('[data-bp-act]');
+  if (pa) { bpDo(pa.dataset.bpAct); return; }
   if (!b && open) { go('app', open.dataset.open); return; }
   if (!b || b.type === 'checkbox') return;
   ev.stopPropagation();
@@ -398,6 +552,17 @@ document.addEventListener('click', async (ev) => {
     toast('Launch command saved');
     await refresh();
   }
+  else if (act === 'moddelete') {
+    if (!confirm(`Delete ${b.dataset.name}? This cannot be undone.`)) return;
+    mods[id] = await call('mods_delete', { id, name: b.dataset.name }); render();
+  } else if (act === 'modimport') {
+    const path = $('#mod-import').value.trim();
+    if (path) { mods[id] = await call('mods_import', { id, path }); render(); toast('Imported'); }
+  } else if (act === 'modsetupsave') {
+    mods[id] = await call('mods_save_setup', { id, name: $('#mod-setup-name').value }); render(); toast('Setup saved');
+  } else if (act === 'modapply') { mods[id] = await call('mods_apply_setup', { id, setup: b.dataset.setup }); render(); toast('Setup applied'); }
+  else if (act === 'modsetupdel') { mods[id] = await call('mods_delete_setup', { id, setup: b.dataset.setup }); render(); }
+  else if (act === 'modsopen') await call('mods_open_folder', { id });
   else if (act === 'pending') { route.modal = true; renderModal(); }
   else if (act === 'later') { route.modal = false; renderModal(); }
   else if (act === 'resolve') {
@@ -416,6 +581,11 @@ document.addEventListener('click', async (ev) => {
 
 document.addEventListener('change', async (ev) => {
   const c = ev.target;
+  if (c.dataset.act === 'modtoggle') {
+    try { mods[c.dataset.id] = await call('mods_toggle', { id: c.dataset.id, name: c.dataset.name, on: c.checked }); } catch (_) { c.checked = !c.checked; }
+    render();
+    return;
+  }
   if (c.dataset.act === 'appsync') {
     const x = S.apps.find((x) => x.app.id === c.dataset.id);
     try {

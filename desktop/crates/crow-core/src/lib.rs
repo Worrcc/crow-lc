@@ -2,6 +2,8 @@
 
 pub mod install;
 pub mod manifest;
+pub mod mods;
+pub mod playtime;
 pub mod sync;
 
 /// `<data_dir>/crow` (Linux `~/.local/share/crow`, Windows `%APPDATA%\crow`, macOS
