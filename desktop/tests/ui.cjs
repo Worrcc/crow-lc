@@ -30,7 +30,7 @@ function ui({ enabled = true, checked = true, second = false } = {}) {
       querySelector: (s) => elements[s] ||= { hidden: true, innerHTML: '', classList: { toggle() {} } },
       querySelectorAll: () => [],
     },
-    setTimeout: () => 0, clearTimeout() {}, console,
+    setTimeout: () => 0, clearTimeout() {}, setInterval: () => 0, requestAnimationFrame: () => 0, console,
   });
   vm.runInContext(source + '\nglobalThis.api = { setup(s) { S = s; }, library, appPage, requestSync, preview() { return firstSync; } };', context);
   context.api.setup(state);
