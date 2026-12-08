@@ -1,4 +1,13 @@
-# Crow
+<p align="center"><img src="assets/crow-icon.png" width="96" alt="Crow"></p>
+<h1 align="center">Crow</h1>
+<p align="center">Your game library on iPhone and desktop.<br>Big Picture mode, playtime, mods and Wi-Fi save sync.</p>
+<p align="center">
+<a href="https://github.com/Worrcc/crow-lc/releases/tag/desktop-latest"><img src="https://img.shields.io/badge/Download-Desktop-7c9cff?style=for-the-badge" alt="Download for desktop"></a>
+<a href="https://worrcc.github.io/crow-lc/"><img src="https://img.shields.io/badge/Add_to-SideStore-34c76b?style=for-the-badge" alt="Add to SideStore"></a>
+<a href="https://github.com/Worrcc/crow-lc/releases/download/latest/Crow.ipa"><img src="https://img.shields.io/badge/iOS-Crow.ipa-555?style=for-the-badge" alt="Crow.ipa"></a>
+</p>
+<p align="center"><sub>The SideStore button lives on the <a href="https://worrcc.github.io/crow-lc/">project page</a>, because GitHub blocks <code>sidestore://</code> links. Or add this source by hand: <code>https://raw.githubusercontent.com/Worrcc/crow-lc/main/source.json</code></sub></p>
+<p align="center"><img src="docs/img/desktop-big.png" width="720" alt="Big Picture mode"></p>
 
 Crow is a Steam-style launcher, installer and updater for your own sideloaded iOS apps. It is also the
 container that runs them. Crow is a fork of [LiveContainer](https://github.com/LiveContainer/LiveContainer)

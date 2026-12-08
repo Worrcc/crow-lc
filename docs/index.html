@@ -1,0 +1,78 @@
+<!doctype html>
+<html lang="en"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Crow – your game library</title>
+<meta name="description" content="Crow is a Steam-style launcher for your sideloaded iPhone apps, now on desktop too.">
+<link rel="icon" href="img/icon.png">
+<style>
+:root{--bg:#0b0f17;--card:#141b28;--line:#243047;--tx:#e8edf6;--mut:#8b97ad;--acc:#7c9cff;--grn:#34c76b}
+*{box-sizing:border-box}
+body{margin:0;background:radial-gradient(1200px 600px at 70% -10%,#1b2a52 0,transparent 60%),var(--bg);color:var(--tx);font:16px/1.55 system-ui,-apple-system,Segoe UI,Inter,sans-serif}
+.w{max-width:1040px;margin:0 auto;padding:0 20px}
+nav{display:flex;align-items:center;gap:10px;padding:20px 0;font-weight:700;letter-spacing:.12em}
+nav img{width:32px;height:32px;border-radius:8px}
+nav a{margin-left:auto;color:var(--mut);font-weight:500;letter-spacing:0;text-decoration:none}
+.hero{text-align:center;padding:56px 0 32px}
+h1{font-size:clamp(36px,6vw,64px);line-height:1.05;margin:0 0 16px}
+.hero p{color:var(--mut);max-width:620px;margin:0 auto 28px;font-size:18px}
+.btns{display:flex;gap:12px;justify-content:center;flex-wrap:wrap}
+.b{display:inline-flex;flex-direction:column;align-items:center;padding:13px 26px;border-radius:14px;text-decoration:none;font-weight:700;color:#fff;background:var(--acc);border:1px solid transparent;cursor:pointer;font-size:16px;font-family:inherit}
+.b small{font-weight:500;opacity:.8;font-size:12px}
+.b.g{background:var(--card);border-color:var(--line)}
+.b:hover{filter:brightness(1.12)}
+.sub{margin-top:14px;color:var(--mut);font-size:14px}
+.sub a{color:var(--acc)}
+.shot{margin:40px auto 0;border-radius:14px;border:1px solid var(--line);box-shadow:0 30px 80px #0009;width:100%;display:block}
+h2{font-size:28px;margin:64px 0 8px}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:14px;margin-top:20px}
+.c{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:18px}
+.c h3{margin:0 0 6px;font-size:17px}.c p{margin:0;color:var(--mut);font-size:15px}
+.two{display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:16px;margin-top:20px}
+.two img{width:100%;border-radius:12px;border:1px solid var(--line)}
+.dl{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:10px;margin-top:16px}
+.dl a{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:14px 16px;color:var(--tx);text-decoration:none}
+.dl a span{display:block;color:var(--mut);font-size:13px}
+.dl a:hover{border-color:var(--acc)}
+code{background:#0006;padding:2px 6px;border-radius:6px;font-size:13px;word-break:break-all}
+footer{color:var(--mut);text-align:center;padding:60px 0 40px;font-size:14px}
+footer a{color:var(--mut)}
+</style></head><body><div class="w">
+<nav><img src="img/icon.png" alt="">CROW<a href="https://github.com/Worrcc/crow-lc">GitHub ↗</a></nav>
+<section class="hero">
+<h1>Your game library,<br>on iPhone and desktop.</h1>
+<p>Crow is a Steam-style launcher, installer and updater for your sideloaded apps. Big Picture mode, playtime, mods and Wi-Fi save sync.</p>
+<div class="btns">
+<a class="b" id="dl" href="https://github.com/Worrcc/crow-lc/releases/tag/desktop-latest">Download for desktop<small id="dlsub">Linux · Windows · macOS</small></a>
+<a class="b g" id="ss" href="sidestore://source?URL=https://raw.githubusercontent.com/Worrcc/crow-lc/main/source.json">Add to SideStore<small>iPhone source</small></a>
+</div>
+<div class="sub">No SideStore link? <a href="#" id="copy">Copy the source URL</a> and paste it under Sources → +.</div>
+<img class="shot" src="img/desktop-big.png" alt="Crow Big Picture mode on desktop">
+</section>
+
+<h2>What you get</h2>
+<div class="grid">
+<div class="c"><h3>Library</h3><p>Install, update and launch every app from one JSON manifest.</p></div>
+<div class="c"><h3>Big Picture</h3><p>Couch-friendly shelf with cover art, keyboard and gamepad control.</p></div>
+<div class="c"><h3>Playtime</h3><p>Launch counts and hours played, sorted by what you play most.</p></div>
+<div class="c"><h3>Mods</h3><p>Toggle, import and save mod setups for games that support them.</p></div>
+<div class="c"><h3>Wi-Fi sync</h3><p>Keep saves matched between your phone and PC. Off until you turn it on.</p></div>
+</div>
+<div class="two"><img src="img/desktop-library.png" alt="Library"><img src="img/desktop-mods.png" alt="Mods"></div>
+
+<h2>Download</h2>
+<div class="dl">
+<a href="https://github.com/Worrcc/crow-lc/releases/download/desktop-latest/Crow-linux.AppImage">Linux AppImage<span>x86_64, runs anywhere</span></a>
+<a href="https://github.com/Worrcc/crow-lc/releases/download/desktop-latest/Crow-linux.deb">Linux .deb<span>Debian / Ubuntu</span></a>
+<a href="https://github.com/Worrcc/crow-lc/releases/download/desktop-latest/Crow-windows-setup.exe">Windows installer<span>.exe</span></a>
+<a href="https://github.com/Worrcc/crow-lc/releases/download/desktop-latest/Crow-macos.dmg">macOS<span>.dmg</span></a>
+<a href="https://github.com/Worrcc/crow-lc/releases/download/latest/Crow.ipa">iOS Crow.ipa<span>Unsigned, sideload with SideStore</span></a>
+</div>
+<p class="sub">SideStore source: <code id="url">https://raw.githubusercontent.com/Worrcc/crow-lc/main/source.json</code></p>
+<footer>Crow is a fork of <a href="https://github.com/LiveContainer/LiveContainer">LiveContainer</a> · <a href="https://github.com/Worrcc/crow-lc">Source</a></footer>
+</div>
+<script>
+var B='https://github.com/Worrcc/crow-lc/releases/download/desktop-latest/',p=navigator.platform+navigator.userAgent,
+m=/Win/i.test(p)?['Windows','Crow-windows-setup.exe']:/Mac/i.test(p)?['macOS','Crow-macos.dmg']:/Linux/i.test(p)&&!/Android/i.test(p)?['Linux','Crow-linux.AppImage']:null;
+if(m){dl.href=B+m[1];dlsub.textContent='for '+m[0]+' · other platforms below'}
+copy.onclick=function(e){e.preventDefault();navigator.clipboard.writeText(url.textContent).then(function(){copy.textContent='Copied!'})}
+</script></body></html>

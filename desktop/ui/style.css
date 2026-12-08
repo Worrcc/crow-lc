@@ -213,3 +213,5 @@ body.big #view { padding: 0; overflow: hidden; }
 @media (min-width: 900px) and (max-height: 820px) { .bp-icon { width: 120px; height: 120px; } .bp-shelf { padding-top: 32px; } .bp-panel { gap: 14px; padding-bottom: 36px; } .bp-panel h2 { font-size: 44px; } }
 .noicon { display: flex; align-items: center; justify-content: center; font-weight: 700; color: #fff; background: linear-gradient(135deg, #4a6fa5, #2b3a55); font-size: 1.6em; }
 .bp-icon.noicon { font-size: 48px; }
+.bp-play, .bp-mods { white-space: nowrap; }
+.bp-round { flex: none; }
