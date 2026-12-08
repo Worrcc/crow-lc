@@ -117,10 +117,14 @@ pub fn import_file(dir: &Path, src: &Path) -> Result<String, String> {
 
 fn write_mod(dir: &Path, name: &str, bytes: &[u8]) -> Result<(), String> {
     fs::create_dir_all(dir).map_err(|e| e.to_string())?;
-    delete(dir, name)?;
     let tmp = dir.join(format!(".{name}.part"));
     let mut f = fs::File::create(&tmp).map_err(|e| e.to_string())?;
-    f.write_all(bytes).map_err(|e| e.to_string())?;
+    if let Err(e) = f.write_all(bytes) {
+        let _ = fs::remove_file(&tmp);
+        return Err(e.to_string());
+    }
+    drop(f);
+    delete(dir, name)?; // only after the new bytes are safely on disk
     fs::rename(&tmp, dir.join(name)).map_err(|e| e.to_string())
 }
 
