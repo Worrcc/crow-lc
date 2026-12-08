@@ -15,6 +15,7 @@
       "size": 34047641,
       "changelog": "Build 109 (claude/crow-account-head).",
       "icon": "https://raw.githubusercontent.com/Worrcc/Horizon-iOS-worc/ios-109/ios/App/Icons/AppIcon-1024.png",
+      "cover": "https://raw.githubusercontent.com/Worrcc/crow-lc/main/assets/horizon-cover.jpg",
       "saves": {
         "id": "worlds",
         "split": "folders",

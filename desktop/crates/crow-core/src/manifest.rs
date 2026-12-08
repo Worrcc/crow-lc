@@ -38,6 +38,9 @@ pub struct App {
     pub changelog: String,
     #[serde(default)]
     pub icon: String,
+    /// Desktop extension (ignored by iOS): wide artwork for the Big Picture backdrop; falls back to `icon`.
+    #[serde(default)]
+    pub cover: String,
     /// Desktop extension (ignored by iOS): downloads per platform (`linux`, `windows`, `macos`).
     #[serde(default)]
     pub desktop: BTreeMap<String, DesktopBuild>,

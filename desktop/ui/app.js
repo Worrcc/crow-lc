@@ -187,9 +187,10 @@ function bigPicture() {
     .map(([k, v]) => [k, v(sel)]).filter(([, v]) => v)
     .map(([k, v]) => `<div class="bp-chip"><small>${k}</small><b>${esc(v)}</b></div>`).join('');
   const act = bpAction(sel);
+  const art = a.cover || a.icon;
   return `<div class="bp">
-    <div class="bp-bg">${a.icon ? `<img src="${esc(a.icon)}" alt="">` : ''}</div>
-    ${a.icon ? `<img class="bp-hero" src="${esc(a.icon)}" alt="">` : ''}
+    <div class="bp-bg">${art ? `<img src="${esc(art)}" alt="">` : ''}</div>
+    ${art ? `<img class="bp-hero" src="${esc(art)}" alt="">` : ''}
     ${top}
     <div class="bp-shelf">${shelf}</div>
     <div class="bp-panel"><h2>${esc(a.name)}</h2>${a.summary ? `<p>${esc(a.summary)}</p>` : ''}
