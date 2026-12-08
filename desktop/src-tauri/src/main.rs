@@ -141,6 +141,12 @@ fn changed(app: &AppHandle) {
 
 // ------------------------------------------------------------------ state for the UI
 
+/// Debug builds only: lets a test run open on a given view, e.g. CROW_START=big or app:minecraft-horizon:mods.
+#[tauri::command]
+fn debug_start() -> Option<String> {
+    if cfg!(debug_assertions) { std::env::var("CROW_START").ok() } else { None }
+}
+
 #[tauri::command]
 fn state(st: S) -> Value {
     let g = st.inner.lock().unwrap();
@@ -793,6 +799,7 @@ fn main() {
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
+            debug_start,
             state,
             reload,
             install_app,

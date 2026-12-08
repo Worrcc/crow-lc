@@ -621,6 +621,8 @@ async function start() {
     renderBar();
   });
   await refresh();
+  const dbg = await invoke('debug_start').catch(() => null); // debug builds only, for test runs
+  if (dbg) { const [n, id, sc] = dbg.split(':'); go(n, id, sc); }
   // a conflict found at startup opens the dialog once
   if (S.pending.length) { route.modal = true; renderModal(); }
 }

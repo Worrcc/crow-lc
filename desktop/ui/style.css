@@ -195,7 +195,7 @@ body.big #view { padding: 0; overflow: hidden; }
   .bp-top h1 { font-size: 30px; }
   .bp-clock { font-size: 20px; }
   .bp-round { width: 52px; height: 52px; font-size: 21px; }
-  .bp-shelf { gap: 28px; padding: 48px 64px 24px; }
+  .bp-shelf { gap: 28px; padding: 48px 64px 44px; }
   .bp-icon { width: 160px; height: 160px; border-radius: 34px; }
   .bp-tile span { font-size: 17px; font-weight: 700; width: 200px; }
   .bp-hero { position: absolute; inset: 0 0 0 auto; width: 62vw; height: 100%; object-fit: cover; z-index: -1; opacity: .55; pointer-events: none; -webkit-mask-image: linear-gradient(to left, #000 40%, transparent); mask-image: linear-gradient(to left, #000 40%, transparent); }
