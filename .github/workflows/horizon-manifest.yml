@@ -16,7 +16,7 @@ concurrency:
 
 env:
   # Only builds from this branch are offered; change it to follow another branch. Empty string = any branch.
-  HORIZON_BRANCH: claude/minecraft-ios-port-w46z3k
+  HORIZON_BRANCH: horizon-main
 
 jobs:
   update:
