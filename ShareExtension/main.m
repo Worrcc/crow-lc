@@ -1,12 +1,12 @@
 //
 //  main.m
-//  LiveContainer
+//  Crow
 //
 //  Created by s s on 2026/2/17.
 //
 #import "LCShareExtensionLauncher.h"
-#import "../LiveContainer/utils.h"
-#import "../LiveContainer/UIKitPrivate.h"
+#import "../Crow/utils.h"
+#import "../Crow/UIKitPrivate.h"
 
 static Class LSApplicationWorkspaceClass;
 static Class _LSOpenConfigurationClass;

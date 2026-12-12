@@ -1,5 +1,5 @@
 name: Built-in SideStore Bug Report
-description: Report a bug when using LiveContainer's built-in SideStore.
+description: Report a bug when using Crow's built-in SideStore.
 title: "[BUG] "
 labels: ["bug"]
 body:
@@ -26,24 +26,24 @@ body:
   - type: input
     id: app-version
     attributes:
-      label: What version of LiveContainer and iOS are you using?
-      description: To retrieve LiveContainer version, go to LiveContainer settings, then scroll to the bottom of the page.
+      label: What version of Crow and iOS are you using?
+      description: To retrieve Crow version, go to Crow settings, then scroll to the bottom of the page.
     validations:
       required: true
   - type: checkboxes
     attributes:
       label: Verify steps
       options:
-        - label: I downloaded LiveContainer from releases / actions section or LiveContainer's AltStore source.
-        - label: I have the latest LiveContainer.
-        - label: I installed LiveContainer through AltStore/SideStore/Impactor/iloader/TrollStore or I'm confident that I signed LiveContainer correctly with all required entitlements.
+        - label: I downloaded Crow from releases / actions section or Crow's AltStore source.
+        - label: I have the latest Crow.
+        - label: I installed Crow through AltStore/SideStore/Impactor/iloader/TrollStore or I'm confident that I signed Crow correctly with all required entitlements.
     validations:
       required: true
   - type: textarea
     id: crash-log
     attributes:
       label: Crash Log
-      description: If a crash happened, please upload the crash log in iOS settings - Privacy Security - Analytics Improvements - Analytics Data - Search LiveContainer/LiveProcess. **Do not copy and paste.** Instead, please change .ips to .txt and upload it. If you are certain no crash report is produced, type "no crash report is produced".
+      description: If a crash happened, please upload the crash log in iOS settings - Privacy Security - Analytics Improvements - Analytics Data - Search Crow/LiveProcess. **Do not copy and paste.** Instead, please change .ips to .txt and upload it. If you are certain no crash report is produced, type "no crash report is produced".
     validations:
       required: true
   - type: textarea
@@ -57,14 +57,14 @@ body:
     id: sidestore-health-check
     attributes:
       label: Health Check Screen
-      description: If you are using LiveContainer+SideStore 3.7.13+, please Send the "Health Check" page in sidestore settings. Be sure to scroll from top to bottom. If you are using an older version, please upgrade first.
+      description: If you are using Crow+SideStore 3.7.13+, please Send the "Health Check" page in sidestore settings. Be sure to scroll from top to bottom. If you are using an older version, please upgrade first.
     validations:
       required: true
   - type: textarea
     id: sidestore-console-logs
     attributes:
       label: Console Logs
-      description: Please send sidestore's console log. First trigger the bug, then find it in LiveContainer's folder in "Files" app -> sidestore -> Documents -> ConsoleLogs -> upload the most recent one.
+      description: Please send sidestore's console log. First trigger the bug, then find it in Crow's folder in "Files" app -> sidestore -> Documents -> ConsoleLogs -> upload the most recent one.
     validations:
       required: true
   - type: textarea

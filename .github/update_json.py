@@ -60,7 +60,7 @@ def update_json_file_release(repo_url, json_file, latest_release):
 
     app = data["apps"][0]
 
-    with open("LiveContainer/Info.plist", 'rb') as infile:
+    with open("Crow/Info.plist", 'rb') as infile:
         info_plist = plistlib.load(infile)
     full_version = info_plist["CFBundleVersion"]
 

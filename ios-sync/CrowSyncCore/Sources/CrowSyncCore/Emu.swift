@@ -1,6 +1,6 @@
 import Foundation
 
-// UI-free pieces of Crow's built-in emulator (LiveContainerSwiftUI/Crow/Emu), kept here so `swift test` covers them.
+// UI-free pieces of Crow's built-in emulator (CrowSwiftUI/Crow/Emu), kept here so `swift test` covers them.
 
 /// Pad buttons in mGBA's key-bit order (GBA_KEY_A = bit 0 ... GBA_KEY_L = bit 9; GB uses the first 8),
 /// so the raw value goes to the core's setKeys unchanged.

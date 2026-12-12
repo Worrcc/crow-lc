@@ -21,7 +21,7 @@ marked **[code]** (read in the source), **[disk]** (seen on a real install) or *
   - Windows: `%APPDATA%`, so `C:\Users\<you>\AppData\Roaming\horizon`
   - macOS: `~/Library/Application Support/horizon`
 - iOS: the app's `Documents` itself (no `horizon/` subfolder). The Files app shows it because
-  `UIFileSharingEnabled` is set **[code]**. Under LiveContainer the guest's `HOME` is its data
+  `UIFileSharingEnabled` is set **[code]**. Under Crow the guest's `HOME` is its data
   container (`LCBootstrap.m` calls `setenv("HOME", …)`) **[code]**. So the full path is
   `<LC Documents>/Data/Application/<container folderName>/Documents/`. A shared container uses
   LC's app-group `Data/Application/` instead (`LCContainer.swift`) **[code]**.

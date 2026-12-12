@@ -9,14 +9,14 @@ The iOS side of [SYNC.md](SYNC.md). Setup of the store: [SYNC_SETUP.md](SYNC_SET
 | Sync core, no UI (SwiftPM package) | `ios-sync/CrowSyncCore` |
 | Shared zip determinism fixture | `sync-fixtures/zip-store-v1` (`world/`, `expected.sha256`, `expected.zip`, `make_expected.py`) |
 | Rust byte-compatibility fixture (read only) | `desktop/crates/crow-core/tests/vectors/zip-store-v1` |
-| App glue: settings, timing, badges, Keychain | `LiveContainerSwiftUI/Crow/CrowSync.swift` |
-| App screens: Sync settings, conflict sheet, Older versions, status card, launch cover | `LiveContainerSwiftUI/Crow/CrowSyncViews.swift` |
+| App glue: settings, timing, badges, Keychain | `CrowSwiftUI/Crow/CrowSync.swift` |
+| App screens: Sync settings, conflict sheet, Older versions, status card, launch cover | `CrowSwiftUI/Crow/CrowSyncViews.swift` |
 | CI | `.github/workflows/ios-sync-tests.yml` (every push: `swift test`, then an iOS build of the package) |
 
 The app target links the package as a local Swift package: `LiveContainer.xcodeproj` has an
 `XCLocalSwiftPackageReference` to `ios-sync/CrowSyncCore`, and the `LiveContainerSwiftUI` framework target
 depends on the `CrowSyncCore` product. New `Crow/*.swift` files need no project edits, because
-`LiveContainerSwiftUI/` is a file-system-synchronized group.
+`CrowSwiftUI/` is a file-system-synchronized group.
 
 ## What is implemented
 

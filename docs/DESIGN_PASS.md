@@ -2,7 +2,7 @@
 
 Reviewed against the owner's device screenshots (Library, App page, Settings) and `docs/mockup/crow-ui-v3.png`.
 I audited the screens without screenshots (Downloads, download bar, empty states, launch cover) in code.
-Code: `LiveContainerSwiftUI/Crow/CrowTheme.swift` and `CrowViews.swift`.
+Code: `CrowSwiftUI/Crow/CrowTheme.swift` and `CrowViews.swift`.
 
 ## System rules (apply everywhere)
 

@@ -1,4 +1,4 @@
-/* Crow visual language (LiveContainerSwiftUI/Crow/CrowTheme.swift). Crow is dark only. */
+/* Crow visual language (CrowSwiftUI/Crow/CrowTheme.swift). Crow is dark only. */
 :root {
   --bg: #1b2838;
   --bg-bottom: #101822;
@@ -154,7 +154,7 @@ input:focus { border-color: var(--blue); outline: none; }
   .field { grid-template-columns: 1fr; }
 }
 
-/* Big Picture (LiveContainerSwiftUI/Controller/CrowBigPictureHome.swift): shelf on top, headliner behind, details below. */
+/* Big Picture (CrowSwiftUI/Controller/CrowBigPictureHome.swift): shelf on top, headliner behind, details below. */
 body.big .top, body.big .bar { display: none; }
 body.big #view { padding: 0; overflow: hidden; }
 .bp { position: fixed; inset: 0; z-index: 4; display: flex; flex-direction: column; background: #101822; color: #fff; overflow: hidden; }
