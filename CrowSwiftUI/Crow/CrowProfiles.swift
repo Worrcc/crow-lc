@@ -1,4 +1,5 @@
 import SwiftUI
+import UniformTypeIdentifiers
 
 // MARK: mod set hook
 
@@ -64,6 +65,7 @@ struct CrowProfilesCard: View {
     @State private var ps: CrowProfileSet
     @State private var errorText: String?
     @State private var pending: CrowProfile?
+    @State private var importingFiles = false
     @StateObject private var nameInput = InputHelper()
     @StateObject private var deleteAlert = YesNoHelper()
     @StateObject private var deleteDataAlert = YesNoHelper()
@@ -95,6 +97,9 @@ struct CrowProfilesCard: View {
         }
         .crowCard()
         .onAppear { syncWithContainer() }
+        .fileImporter(isPresented: $importingFiles, allowedContentTypes: [.folder]) { result in
+            saveGameFiles(result)
+        }
         .textFieldAlert(
             isPresented: $nameInput.show,
             title: "Profile name",
@@ -157,6 +162,8 @@ struct CrowProfilesCard: View {
         Menu {
             Button { Task { await create(from: nil, cloneMods: false) } } label: { Label("New empty profile", systemImage: "plus") }
             Button { Task { await create(from: nil, cloneMods: true) } } label: { Label("New from current mods", systemImage: "square.on.square") }
+            Divider()
+            Button { importingFiles = true } label: { Label("Save game files…", systemImage: "folder.badge.plus") }
         } label: {
             Image(systemName: "plus")
                 .font(.system(size: 16, weight: .semibold)).foregroundColor(.crowTealText)
@@ -168,6 +175,22 @@ struct CrowProfilesCard: View {
     }
 
     // MARK: logic
+
+    /// Copies the picked folder (e.g. Horizon's prepared 26.3 "resources") into the active profile's
+    /// store; every container of the profile then sees it as Documents/.crow-resources/horizon.
+    private func saveGameFiles(_ result: Result<URL, Error>) {
+        do {
+            let url = try result.get()
+            guard url.startAccessingSecurityScopedResource() else { throw CocoaError(.fileReadNoPermission) }
+            defer { url.stopAccessingSecurityScopedResource() }
+            try CrowResources.save(gameID: "horizon", from: url, bundleID: bundleID, profileID: ps.active)
+            if let c = active.flatMap({ container($0.container) }) {
+                CrowResources.link(into: c.containerURL, bundleID: bundleID, profileID: ps.active)
+            }
+        } catch {
+            errorText = error.localizedDescription
+        }
+    }
 
     private func persist() { CrowProfiles.save(ps, bundleID: bundleID) }
 

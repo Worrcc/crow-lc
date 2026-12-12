@@ -243,7 +243,14 @@ class LCAppModel: ObservableObject, Hashable {
             uiSelectedContainer = uiContainers.first { $0.folderName == containerFolderName } ?? uiSelectedContainer
         }
         let currentDataFolder = containerFolderName ?? uiSelectedContainer?.folderName
-        
+        // Games read their profile's shared resource files through this link (CrowResources).
+        let resourceAppID = appInfo.bundleIdentifier() ?? appInfo.relativeBundlePath ?? ""
+        if let folder = currentDataFolder,
+           let profile = CrowProfiles.load(bundleID: resourceAppID, currentContainer: folder).profiles.first(where: { $0.container == folder }),
+           let container = uiContainers.first(where: { $0.folderName == folder }) {
+            CrowResources.link(into: container.containerURL, bundleID: resourceAppID, profileID: profile.id)
+        }
+
         let classicMode = appInfo.defaultClassicMode
         let multitask = classicMode == 0 ? (multitask ?? shouldLaunchInMultitaskMode) : false
         

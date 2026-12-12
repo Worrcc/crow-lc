@@ -149,10 +149,19 @@ final class MinecraftAccount: ObservableObject {
             guard Date() < device.expiry else { throw NSError(domain: "MinecraftAccount", code: 1, userInfo: [NSLocalizedDescriptionKey: "The sign-in code expired. Start again."]) }
             try await Task.sleep(nanoseconds: interval * 1_000_000_000)
             try Task.checkCancellation()
-            let (status, json) = try await send(url: "\(microsoftBase)/token", form: [
-                ("grant_type", "urn:ietf:params:oauth:grant-type:device_code"),
-                ("client_id", clientID), ("device_code", device.deviceCode)
-            ], service: "Microsoft")
+            // iOS suspends Crow while the user approves in the browser, which kills the request in
+            // flight: a network error here is not a failed sign-in, so keep polling until the code expires.
+            let status: Int, json: [String: Any]
+            do {
+                (status, json) = try await send(url: "\(microsoftBase)/token", form: [
+                    ("grant_type", "urn:ietf:params:oauth:grant-type:device_code"),
+                    ("client_id", clientID), ("device_code", device.deviceCode)
+                ], service: "Microsoft")
+            } catch is CancellationError {
+                throw CancellationError()
+            } catch {
+                continue
+            }
             switch json["error"] as? String {
             case "authorization_pending": continue
             case "slow_down": interval += 5
@@ -181,7 +190,7 @@ final class MinecraftAccount: ObservableObject {
             "RelyingParty": "http://auth.xboxlive.com", "TokenType": "JWT"
         ], service: "Xbox Live")
         guard xblStatus == 200, let xblToken = xbl["Token"] as? String else {
-            throw message("Xbox Live refused the sign-in.")
+            throw message("Xbox Live refused the sign-in (HTTP \(xblStatus)).")
         }
         let (xstsStatus, xsts) = try await send(url: "https://xsts.auth.xboxlive.com/xsts/authorize", json: [
             "Properties": ["SandboxId": "RETAIL", "UserTokens": [xblToken]],
@@ -190,14 +199,14 @@ final class MinecraftAccount: ObservableObject {
         if let code = xsts["XErr"] as? UInt64 { throw message(xstsError(code)) }
         let claims = ((xsts["DisplayClaims"] as? [String: Any])?["xui"] as? [[String: Any]])?.first
         guard xstsStatus == 200, let xstsToken = xsts["Token"] as? String,
-              let uhs = claims?["uhs"] as? String else { throw message("Xbox Live refused the sign-in.") }
+              let uhs = claims?["uhs"] as? String else { throw message("Xbox Live refused the sign-in (HTTP \(xstsStatus)).") }
         let (mcStatus, mc) = try await send(url: "\(minecraftBase)/authentication/login_with_xbox", json: [
             "identityToken": "XBL3.0 x=\(uhs);\(xstsToken)"
         ], service: "the Minecraft services")
         guard mcStatus == 200, let token = mc["access_token"] as? String else {
             if mcStatus == 403 { throw message("The Minecraft services refused this build's app registration: it is not approved by Mojang yet.") }
             if mcStatus == 429 { throw message("Too many sign-ins in a short time. Wait a minute and try again.") }
-            throw message("The Minecraft services refused the sign-in.")
+            throw message("The Minecraft services refused the sign-in (HTTP \(mcStatus): \(mc["errorMessage"] as? String ?? mc["error"] as? String ?? "no detail")).")
         }
         let expiresIn = mc["expires_in"] as? UInt64 ?? 86400
         let minecraftExpiry = UInt64(Date().timeIntervalSince1970) + expiresIn
