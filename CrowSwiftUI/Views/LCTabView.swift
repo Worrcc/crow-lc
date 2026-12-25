@@ -125,6 +125,12 @@ struct LCTabView: View {
         }
         .task {
             crowCoordinator.start(sharedModel: sharedModel)
+            // resumes a sign-in that iOS cut off, and reports a hand-off that failed just before Play
+            _ = MinecraftAccount.shared
+            if let error = UserDefaults.standard.string(forKey: MinecraftAccount.handOffErrorKey) {
+                UserDefaults.standard.removeObject(forKey: MinecraftAccount.handOffErrorKey)
+                CrowStore.shared.message = error
+            }
             // Crow: a pending LC web page is opened by the hidden Apps list; the bar stays on Library
             if UserDefaults.standard.string(forKey: "webPageToOpen") != nil {
                 sharedModel.selectedTab = .apps

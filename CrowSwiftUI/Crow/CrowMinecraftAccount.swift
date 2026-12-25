@@ -23,6 +23,9 @@ struct MinecraftStored: Codable {
 
 @MainActor
 final class MinecraftAccount: ObservableObject {
+    /// One instance: leaving the screen mid-sign-in must not lose the code or the result.
+    static let shared = MinecraftAccount()
+    static let handOffErrorKey = "crow.minecraft.handOffError"
     @Published private(set) var stored: MinecraftStored?
     @Published private(set) var userCode: String?
     @Published private(set) var verificationURI = "https://www.microsoft.com/link"
@@ -32,6 +35,7 @@ final class MinecraftAccount: ObservableObject {
 
     private let ownService = "com.kdt.livecontainer.crow.minecraft"
     private let account = "microsoft-account"
+    private let pendingService = "com.kdt.livecontainer.crow.minecraft.pending"
     private var signInTask: Task<Void, Never>?
     private var clientID: String {
         if let override = UserDefaults.standard.string(forKey: "CrowMinecraftClientID")?.trimmingCharacters(in: .whitespacesAndNewlines), !override.isEmpty {
@@ -40,11 +44,18 @@ final class MinecraftAccount: ObservableObject {
         return "27281149-ec36-4f57-9529-19e00ba64886"
     }
 
-    init() {
+    private init() {
         stored = read(service: ownService, accessGroup: nil)
+        // iOS may kill Crow while the user approves in the browser: pick the same code back up
+        if let data = readData(service: pendingService, accessGroup: nil),
+           let device = try? JSONDecoder().decode(DeviceCode.self, from: data), Date() < device.expiry {
+            start(resuming: device)
+        }
     }
 
-    func signIn() {
+    func signIn() { start(resuming: nil) }
+
+    private func start(resuming pending: DeviceCode?) {
         guard !isSigningIn else { return }
         errorMessage = nil
         isSigningIn = true
@@ -55,14 +66,23 @@ final class MinecraftAccount: ObservableObject {
                 self.userCode = nil
                 self.expiry = nil
                 self.signInTask = nil
+                self.delete(service: self.pendingService, accessGroup: nil)
             }
             do {
-                let device = try await self.requestDeviceCode()
+                let device: DeviceCode
+                if let pending {
+                    device = pending
+                } else {
+                    device = try await self.requestDeviceCode()
+                    if let data = try? JSONEncoder().encode(device) {
+                        self.upsert(service: self.pendingService, accessGroup: nil, data: data)
+                    }
+                }
                 self.userCode = device.userCode
                 self.verificationURI = device.verificationURI
                 self.expiry = device.expiry
                 let tokens = try await self.poll(device)
-                let account = try await self.minecraftAccount(accessToken: tokens.access, refreshToken: tokens.refresh)
+                let account = try await self.retrying { try await self.minecraftAccount(accessToken: tokens.access, refreshToken: tokens.refresh) }
                 try Task.checkCancellation()
                 self.stored = account
                 self.saveOwn(account)
@@ -93,10 +113,41 @@ final class MinecraftAccount: ObservableObject {
     }
 
     func syncToHorizon() {
-        guard let stored, let data = try? JSONEncoder().encode(stored) else { return }
-        for group in horizonGroups() {
-            upsert(service: "dev.horizon.ios", accessGroup: group, data: data)
+        for group in horizonGroups() { handOff(group: group) }
+    }
+
+    /// Called right before Horizon launches, with the container it is about to run in.
+    func handOff(to container: LCContainer) {
+        guard let group = keychainGroup(of: container) else { return }
+        handOff(group: group)
+    }
+
+    private func handOff(group: String?) {
+        guard let current = stored else { return }
+        // Horizon renews tokens itself: never replace a newer record of the same account with an older one
+        if let theirs = read(service: "dev.horizon.ios", accessGroup: group), theirs.uuid == current.uuid,
+           theirs.minecraft_expires_at > current.minecraft_expires_at {
+            stored = theirs
+            saveOwn(theirs)
+            return
         }
+        guard let data = try? JSONEncoder().encode(current) else { return }
+        let status = upsert(service: "dev.horizon.ios", accessGroup: group, data: data)
+        if status != errSecSuccess {
+            errorMessage = "Signed in, but the account could not be handed to Horizon (keychain error \(status))."
+            // Play replaces this process, so keep it for the next launch as well
+            UserDefaults.standard.set(errorMessage, forKey: Self.handOffErrorKey)
+            CrowStore.shared.message = errorMessage
+        }
+    }
+
+    private func retrying<T>(_ work: () async throws -> T) async throws -> T {
+        for _ in 0..<2 {
+            do { return try await work() }
+            catch is CancellationError { throw CancellationError() }
+            catch { try await Task.sleep(nanoseconds: 3_000_000_000) }
+        }
+        return try await work()
     }
 
     func signOut() {
@@ -117,7 +168,7 @@ final class MinecraftAccount: ObservableObject {
     private var minecraftBase: String { "https://api.minecraftservices.com" }
     private let scope = "XboxLive.signin offline_access"
 
-    private struct DeviceCode {
+    private struct DeviceCode: Codable {
         let userCode: String
         let deviceCode: String
         let verificationURI: String
@@ -162,6 +213,8 @@ final class MinecraftAccount: ObservableObject {
             } catch {
                 continue
             }
+            // a busy server is not a failed sign-in either
+            if status == 429 || status >= 500 { continue }
             switch json["error"] as? String {
             case "authorization_pending": continue
             case "slow_down": interval += 5
@@ -301,14 +354,18 @@ final class MinecraftAccount: ObservableObject {
     }
 
     private func read(service: String, accessGroup: String?) -> MinecraftStored? {
+        guard let data = readData(service: service, accessGroup: accessGroup) else { return nil }
+        return try? JSONDecoder().decode(MinecraftStored.self, from: data)
+    }
+
+    private func readData(service: String, accessGroup: String?) -> Data? {
         var query: [String: Any] = [kSecClass as String: kSecClassGenericPassword,
                                     kSecAttrService as String: service, kSecAttrAccount as String: account,
                                     kSecReturnData as String: true, kSecMatchLimit as String: kSecMatchLimitOne]
         if let accessGroup { query[kSecAttrAccessGroup as String] = accessGroup }
         var result: CFTypeRef?
-        guard SecItemCopyMatching(query as CFDictionary, &result) == errSecSuccess,
-              let data = result as? Data else { return nil }
-        return try? JSONDecoder().decode(MinecraftStored.self, from: data)
+        guard SecItemCopyMatching(query as CFDictionary, &result) == errSecSuccess else { return nil }
+        return result as? Data
     }
 
     private func saveOwn(_ stored: MinecraftStored) {
@@ -316,7 +373,8 @@ final class MinecraftAccount: ObservableObject {
         upsert(service: ownService, accessGroup: nil, data: data)
     }
 
-    private func upsert(service: String, accessGroup: String?, data: Data) {
+    @discardableResult
+    private func upsert(service: String, accessGroup: String?, data: Data) -> OSStatus {
         var query: [String: Any] = [kSecClass as String: kSecClassGenericPassword,
                                     kSecAttrService as String: service, kSecAttrAccount as String: account]
         var attributes: [String: Any] = [kSecClass as String: kSecClassGenericPassword,
@@ -327,7 +385,7 @@ final class MinecraftAccount: ObservableObject {
             attributes[kSecAttrAccessGroup as String] = accessGroup
         }
         let status = SecItemUpdate(query as CFDictionary, [kSecValueData as String: data] as CFDictionary)
-        if status == errSecItemNotFound { SecItemAdd(attributes as CFDictionary, nil) }
+        return status == errSecItemNotFound ? SecItemAdd(attributes as CFDictionary, nil) : status
     }
 
     private func delete(service: String, accessGroup: String?) {
@@ -337,23 +395,22 @@ final class MinecraftAccount: ObservableObject {
         SecItemDelete(query as CFDictionary)
     }
 
-    private func horizonGroups() -> [String?] {
+    private func horizonGroups() -> [String] {
         guard let app = DataManager.shared.model.apps.first(where: { $0.appInfo.bundleIdentifier() == "io.github.worrcc.horizon" }) else { return [] }
         var containers = app.uiContainers
         if let selected = app.uiSelectedContainer, !containers.contains(where: { $0 === selected }) { containers.append(selected) }
-        guard let teamID = LCSharedUtils.teamIdentifier() else { return [] }
-        var groups: [String?] = []
-        for container in containers where container.keychainGroupId >= 0 {
-            let suffix = container.keychainGroupId == 0 ? "com.kdt.livecontainer.shared" : "com.kdt.livecontainer.shared.\(container.keychainGroupId)"
-            let group = "\(teamID).\(suffix)"
-            if !groups.contains(where: { $0 == group }) { groups.append(group) }
-        }
-        return groups
+        return Array(Set(containers.compactMap { self.keychainGroup(of: $0) }))
+    }
+
+    private func keychainGroup(of container: LCContainer) -> String? {
+        guard container.keychainGroupId >= 0, let teamID = LCSharedUtils.teamIdentifier() else { return nil }
+        let suffix = container.keychainGroupId == 0 ? "com.kdt.livecontainer.shared" : "com.kdt.livecontainer.shared.\(container.keychainGroupId)"
+        return "\(teamID).\(suffix)"
     }
 }
 
 struct MinecraftAccountSection: View {
-    @StateObject private var account = MinecraftAccount()
+    @ObservedObject private var account = MinecraftAccount.shared
     @Environment(\.openURL) private var openURL
 
     var body: some View {

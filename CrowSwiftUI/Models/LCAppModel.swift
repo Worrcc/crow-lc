@@ -243,6 +243,11 @@ class LCAppModel: ObservableObject, Hashable {
             uiSelectedContainer = uiContainers.first { $0.folderName == containerFolderName } ?? uiSelectedContainer
         }
         let currentDataFolder = containerFolderName ?? uiSelectedContainer?.folderName
+        // Crow: hand the Microsoft account to Horizon in the container it is about to run in
+        if appInfo.bundleIdentifier() == "io.github.worrcc.horizon",
+           let container = uiContainers.first(where: { $0.folderName == currentDataFolder }) {
+            await MinecraftAccount.shared.handOff(to: container)
+        }
         // Games read their profile's shared resource files through this link (CrowResources).
         let resourceAppID = appInfo.bundleIdentifier() ?? appInfo.relativeBundlePath ?? ""
         if let folder = currentDataFolder,
