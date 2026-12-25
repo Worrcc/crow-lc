@@ -106,10 +106,44 @@ final class CrowCoordinator: ObservableObject {
     }
 }
 
-/// Library tab: Big Picture home while a pad is attached, the regular list otherwise.
+/// Library tab: the console Home, or the full library list opened from it.
 struct CrowLibraryTab: View {
-    @ObservedObject private var pad = CrowController.shared
+    @ObservedObject private var nav = CrowHomeNav.shared
+    @ObservedObject private var sync = CrowSync.shared
+    @Environment(\.scenePhase) private var scenePhase
+
     var body: some View {
-        if pad.isConnected { CrowBigPictureHome() } else { CrowLibraryView() }
+        Group {
+            if nav.showLibrary { CrowLibraryView() } else { CrowBigPictureHome() }
+        }
+        // save sync and its questions belong to the tab, whichever half is showing
+        .task {
+            await CrowStore.shared.refresh()
+            CrowStore.shared.foldPlaytime()
+            // the push after a game session happens here (LC's normal mode ends Crow while the game runs)
+            await sync.syncAll(.launch)
+        }
+        .onChange(of: scenePhase) { phase in
+            if phase == .active {
+                CrowStore.shared.foldPlaytime()
+                Task { await sync.syncAll(.foreground) }
+            }
+        }
+        .sheet(item: $sync.shownConflict) { item in
+            CrowConflictSheet(item: item).environment(\.colorScheme, .dark)
+        }
+        .alert(deletedTitle, isPresented: Binding(get: { sync.deleted.first != nil }, set: { _ in })) {
+            if let item = sync.deleted.first {
+                Button("Download again") { Task { await sync.downloadAgain(item) } }
+                Button("Stop syncing it", role: .destructive) { Task { await sync.stopSyncing(item) } }
+            }
+        } message: {
+            Text("It is still in your storage. Nothing is deleted there.")
+        }
+    }
+
+    private var deletedTitle: String {
+        guard let item = sync.deleted.first else { return "" }
+        return item.game.split == .folders ? "\"\(item.head.name)\" was deleted here" : "\(item.app.name) save was deleted here"
     }
 }

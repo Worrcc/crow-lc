@@ -22,10 +22,19 @@ struct LCTabView: View {
     @ObservedObject private var crowCoordinator = CrowCoordinator.shared
     // Crow: the tab the bar shows; never .apps/.tweaks (no such tab, iOS 15 misbehaves on an unmatched tag)
     @State private var shownTab: LCTabIdentifier = .crow
+    @ObservedObject private var homeNav = CrowHomeNav.shared
 
     let pub = NotificationCenter.default.publisher(for: UIScene.didDisconnectNotification)
     
     private var showSources: Bool { DataManager.shared.model.multiLCStatus != 2 }
+    private var onHome: Bool { shownTab == .crow && !homeNav.showLibrary }
+
+    private var tabBar: some View {
+        CrowTabBar(selection: Binding(get: { shownTab }, set: { tab in
+            shownTab = tab
+            sharedModel.selectedTab = tab
+        }), showSources: showSources, floating: onHome)
+    }
 
     var body: some View {
         ZStack {
@@ -57,12 +66,11 @@ struct LCTabView: View {
         .safeAreaInset(edge: .bottom, spacing: 0) {
             // Library keeps its own CrowDownloadBar inset; this sits below it
             // controller mode: LB/RB and the side menu replace the tab bar
-            if !crowCoordinator.controllerMode {
-                CrowTabBar(selection: Binding(get: { shownTab }, set: { tab in
-                    shownTab = tab
-                    sharedModel.selectedTab = tab
-                }), showSources: showSources)
-            }
+            // on Home the nav pill floats over the shelves instead of taking a strip
+            if !crowCoordinator.controllerMode && !onHome { tabBar }
+        }
+        .overlay(alignment: .bottomTrailing) {
+            if !crowCoordinator.controllerMode && onHome && !homeNav.covered { tabBar }
         }
         .overlay { CrowControllerChrome(sideMenuOpen: $crowCoordinator.sideMenuOpen, sharedModel: sharedModel) }
         .onChange(of: sharedModel.selectedTab) { tab in

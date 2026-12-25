@@ -3,6 +3,8 @@
   "apps": [
     {
       "id": "minecraft-horizon",
+      "hero": "https://raw.githubusercontent.com/Worrcc/crow-lc/main/assets/horizon-cover.jpg",
+      "blurhash": "L37KD11F9F-R9NRhSbxd3E]:xA9]",
       "name": "Minecraft Horizon",
       "developer": "Worrcc",
       "summary": "Minecraft 26.3, rewritten in Rust, running natively on iPhone.",

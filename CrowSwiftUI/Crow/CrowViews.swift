@@ -138,7 +138,6 @@ struct CrowLibraryView: View {
     @EnvironmentObject private var sharedModel: SharedModel
     @EnvironmentObject private var downloadHelper: DownloadHelper
     @ObservedObject private var sync = CrowSync.shared
-    @Environment(\.scenePhase) private var scenePhase
     @State private var showDownloads = false
     @State private var confirming: CrowAppEntry?
     @AppStorage("crow.librarySort") private var sortRaw = CrowLibrarySort.recentlyPlayed.rawValue
@@ -195,17 +194,6 @@ struct CrowLibraryView: View {
             .navigationBarHidden(true)
             .crowChrome()
             .onAppear { favorites = CrowFavorites.load() }
-            .sheet(item: $sync.shownConflict) { item in
-                CrowConflictSheet(item: item).environment(\.colorScheme, .dark)
-            }
-            .alert(deletedTitle, isPresented: Binding(get: { sync.deleted.first != nil }, set: { _ in })) {
-                if let item = sync.deleted.first {
-                    Button("Download again") { Task { await sync.downloadAgain(item) } }
-                    Button("Stop syncing it", role: .destructive) { Task { await sync.stopSyncing(item) } }
-                }
-            } message: {
-                Text("It is still in your storage. Nothing is deleted there.")
-            }
         }
         .navigationViewStyle(.stack)
         .modifier(CrowEmuLauncher(picking: $pickingROM, game: $playingROM, onImported: { roms = CrowEmuStorage.library() }))
@@ -243,18 +231,6 @@ struct CrowLibraryView: View {
         }
         .environment(\.colorScheme, .dark)
         .tint(.crowBlue)
-        .task {
-            await store.refresh()
-            await MainActor.run { store.foldPlaytime() }
-            // the push after a game session happens here (LC's normal mode ends Crow while the game runs)
-            await sync.syncAll(.launch)
-        }
-        .onChange(of: scenePhase) { phase in
-            if phase == .active {
-                store.foldPlaytime()
-                Task { await sync.syncAll(.foreground) }
-            }
-        }
         .alert("Crow", isPresented: Binding(
             get: { store.message != nil },
             set: { if !$0 { store.message = nil } }
@@ -263,11 +239,6 @@ struct CrowLibraryView: View {
         } message: {
             Text(store.message ?? "")
         }
-    }
-
-    private var deletedTitle: String {
-        guard let item = sync.deleted.first else { return "" }
-        return item.game.split == .folders ? "\"\(item.head.name)\" was deleted here" : "\(item.app.name) save was deleted here"
     }
 
     // MARK: rows
@@ -602,6 +573,9 @@ struct CrowLibraryView: View {
 
     private var header: some View {
         HStack(alignment: .top, spacing: 8) {
+            Button { CrowHomeNav.shared.showLibrary = false } label: { roundIcon("house") }
+                .crowPress()
+                .accessibilityLabel("Home")
             VStack(alignment: .leading, spacing: 4) {
                 Text("Library").font(.crowDisplay(34, relativeTo: .largeTitle)).foregroundColor(.crowTextPrimary)
                 if let summaryLine {
@@ -826,6 +800,8 @@ private struct CrowInstallSheet: View {
 struct CrowAppPage: View {
     let item: CrowRowItem
     @ObservedObject var store: CrowStore
+    /// Set when the page is an overlay (Home), where there is nothing to pop.
+    var onClose: (() -> Void)? = nil
     @EnvironmentObject private var sharedModel: SharedModel
     @EnvironmentObject private var downloadHelper: DownloadHelper
     @ObservedObject private var sync = CrowSync.shared
@@ -866,13 +842,21 @@ struct CrowAppPage: View {
 
     private var isFavorite: Bool { favorites.contains(item.id) }
 
+    private var heroArt: (url: URL?, hash: String?)? { app.map(crowArtwork) }
+
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 24) {
                 HStack(alignment: .center, spacing: 16) {
-                    icon
+                    if let art = heroArt, art.url != nil {
+                        CrowArt(url: art.url, hash: art.hash)
+                            .frame(width: 132, height: 176)
+                            .clipShape(crowSquircle(16))
+                    } else {
+                        icon
+                    }
                     VStack(alignment: .leading, spacing: 4) {
-                        Text(item.name).font(.crowDisplay(24, relativeTo: .title2)).foregroundColor(.crowTextPrimary).lineLimit(3)
+                        Text(item.name).font(.crowDisplay(34, relativeTo: .largeTitle)).foregroundColor(.crowTextPrimary).lineLimit(3)
                         if let app {
                             if let developer = app.developer {
                                 Text(developer).font(.crowBody(15, relativeTo: .subheadline)).foregroundColor(.crowDim).lineLimit(1)
@@ -981,7 +965,14 @@ struct CrowAppPage: View {
             // on top of the safe area (tab bar + download bar inset), so the last block never ends at the glass
             .padding(.bottom, 120)
         }
-        .crowChrome()
+        .background {
+            if let art = heroArt, art.url != nil {
+                CrowArt(url: art.url, hash: art.hash)
+                    .overlay(LinearGradient(colors: [.black.opacity(0.55), .black.opacity(0.85)], startPoint: .top, endPoint: .bottom))
+                    .ignoresSafeArea()
+            }
+        }
+        .crowChrome(background: heroArt?.url == nil)
         .navigationTitle("")
         .navigationBarTitleDisplayMode(.inline)
         .navigationBarHidden(false)
@@ -1131,7 +1122,7 @@ struct CrowAppPage: View {
                     DataManager.shared.model.appDataFolderNames.removeAll { $0 == dataUUID }
                 }
             }
-            presentationMode.wrappedValue.dismiss()
+            if let onClose { onClose() } else { presentationMode.wrappedValue.dismiss() }
         } catch {
             errorText = error.localizedDescription
         }
@@ -1172,7 +1163,6 @@ struct CrowAppPage: View {
             ForEach(rows.indices, id: \.self) { r in
                 HStack(alignment: .top, spacing: 0) {
                     ForEach(0..<3, id: \.self) { i in
-                        if i > 0 { Color.crowLine.frame(width: 1, height: 36).opacity(i < rows[r].count ? 1 : 0) }
                         if i < rows[r].count {
                             VStack(alignment: .leading, spacing: 2) {
                                 Text(rows[r][i].1).font(.crowMono(17, weight: .medium, relativeTo: .body))
@@ -1181,7 +1171,9 @@ struct CrowAppPage: View {
                                     .foregroundColor(.crowDim).lineLimit(1)
                             }
                             .frame(maxWidth: .infinity, alignment: .leading)
-                            .padding(.leading, i > 0 ? 14 : 0)
+                            .padding(.horizontal, 14).padding(.vertical, 8)
+                            .crowGlass(crowSquircle(20))
+                            .padding(.horizontal, 3)
                         } else {
                             Color.clear.frame(maxWidth: .infinity, maxHeight: 1)
                         }
@@ -2010,7 +2002,7 @@ private struct CrowPlayCircle: View {
 }
 
 /// "Pokemon - Emerald Version (USA) (Rev 1)" -> "Pokemon - Emerald Version"; falls back to the raw name.
-private func crowCleanROMTitle(_ raw: String) -> String {
+func crowCleanROMTitle(_ raw: String) -> String {
     var t = raw
     while let r = t.range(of: #"\s*[\(\[][^\)\]]*[\)\]]\s*$"#, options: .regularExpression) { t.removeSubrange(r) }
     if let r = t.range(of: #"^\d{3,4}\s*-\s*"#, options: .regularExpression) { t.removeSubrange(r) }

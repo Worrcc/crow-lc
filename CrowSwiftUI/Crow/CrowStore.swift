@@ -16,6 +16,8 @@ struct CrowAppEntry: Codable, Identifiable, Hashable {
     let description: String
     let icon: URL?
     let hero: URL?
+    /// Placeholder for `hero` while it loads (https://blurha.sh).
+    var blurhash: String? = nil
     let screenshots: [URL]?
     let version: String
     /// Integer that only goes up. Should equal the IPA's CFBundleVersion.

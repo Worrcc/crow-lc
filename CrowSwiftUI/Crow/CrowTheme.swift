@@ -10,10 +10,10 @@ extension UIColor {
     }
 
     // Midnight Plumage tokens (board r15). UIKit and appearance proxies use these; Color twins below.
-    static let crowBG = UIColor(crowHex: 0x0E1220)
-    static let crowCard = UIColor(crowHex: 0x1D2438)
-    static let crowSurface2 = UIColor(crowHex: 0x1A2033)
-    static let crowCardEdge = UIColor(crowHex: 0x343D58)
+    static let crowBG = UIColor(crowHex: 0x0D0E10)
+    static let crowCard = UIColor(crowHex: 0x1E2125)
+    static let crowSurface2 = UIColor(crowHex: 0x191C20)
+    static let crowCardEdge = UIColor(crowHex: 0x34383F)
     static let crowTextPrimary = UIColor(crowHex: 0xF2F4F8)
     static let crowTextSecondary = UIColor(crowHex: 0xA9B0C5)
     static let crowText = UIColor(crowHex: 0xC7CBD6)
@@ -123,7 +123,7 @@ let crowCardRadius: CGFloat = 16
 /// Hero card (installed app on Library).
 let crowHeroRadius: CGFloat = 20
 /// Buttons, inputs, thumbnails and screenshots.
-let crowRadius: CGFloat = 14
+let crowRadius: CGFloat = 20
 
 /// Flat Crow button. Full size is 52pt tall (`.play`) or 44pt; `compact` is the small row button (36pt, 44pt tap target).
 /// `.tinted` and `.plain` are the old names and render as `.install` and `.outline`.
@@ -135,8 +135,8 @@ struct CrowButton: ButtonStyle {
 
     private var style: (fill: Color, stroke: Color, text: Color) {
         switch kind {
-        // Dark text on #2FD158 is ~9:1; this deliberately reverses DESIGN_PASS #13 (white on darker green), don't "fix" it.
-        case .play: return (.crowGreen, .clear, .crowPlayText)
+        // Console style: the primary action is a white pill.
+        case .play: return (.white, .clear, .black)
         case .install, .tinted: return (Color.crowTeal.opacity(0.18), Color.crowTeal.opacity(0.55), .crowTealText)
         case .outline, .plain: return (.crowCard, .crowCardEdge, .crowText)
         case .ghost: return (Color.white.opacity(0.01), Color.white.opacity(0.14), .crowText)
@@ -147,6 +147,7 @@ struct CrowButton: ButtonStyle {
         switch kind {
         case .install, .tinted: return compact ? 18 : crowRadius
         case .ghost: return 12
+        case .play: return 26
         default: return crowRadius
         }
     }
@@ -380,15 +381,15 @@ extension View {
 
     /// Gradient page background behind lists; `transparentBar` lets a hero run under the nav bar (iOS 16+).
     @ViewBuilder
-    func crowChrome(transparentBar: Bool = false) -> some View {
+    func crowChrome(transparentBar: Bool = false, background: Bool = true) -> some View {
         if #available(iOS 16.0, *) {
             self
                 .scrollContentBackground(.hidden)
-                .background(CrowBackground())
+                .background { if background { CrowBackground() } }
                 .toolbarBackground(Color.crowBG, for: .navigationBar)
                 .toolbarBackground(transparentBar ? .hidden : .visible, for: .navigationBar)
         } else {
-            self.background(CrowBackground())
+            self.background(Group { if background { CrowBackground() } })
         }
     }
 
