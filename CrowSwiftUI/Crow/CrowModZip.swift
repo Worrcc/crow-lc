@@ -27,7 +27,7 @@ enum CrowModZip {
             case .tooLarge(let name):
                 return "\(name) is too large to import."
             case .noMods:
-                return "No Horizon mods (.hmod) found in this zip."
+                return "No Horizon mods (.hmod or .hnmod) found in this zip."
             case .javaModpack:
                 return "This looks like a Java modpack. Horizon uses .hmod files; Java mods can't run."
             }
@@ -47,7 +47,7 @@ enum CrowModZip {
     private static let maxTotalSize = 2 * 1024 * 1024 * 1024
     private static let maxRatio = 1000
 
-    /// Installs every `.hmod` in `zip` into `dir`, flattened to its file name.
+    /// Installs every `.hmod` or `.hnmod` in `zip` into `dir`, flattened to its file name.
     /// Returns the installed names, or throws without changing `dir`.
     static func installMods(from zip: Data, into dir: URL) throws -> [String] {
         let found = try scan(zip)
@@ -137,7 +137,7 @@ enum CrowModZip {
             guard !name.isEmpty, !name.hasPrefix(".") else { continue }
             let lower = name.lowercased()
             if lower.hasSuffix(".jar") || name == "modrinth.index.json" || name == "manifest.json" { sawJava = true }
-            guard lower.hasSuffix(".hmod") else { continue }
+            guard lower.hasSuffix(".hmod") || lower.hasSuffix(".hnmod") else { continue }
 
             guard flags & 1 == 0 else { throw ImportError.encrypted(name) }
             guard method == 0 || method == 8 else { throw ImportError.unsupported(name) }
